@@ -1,0 +1,22 @@
+.DS_Store
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Virtual environments
+.venv/
+venv/
+.env
+
+# Local runtime data (sqlite DB, artifacts, generated images)
+data/
+data_node_b/
+*.sqlite3
+*.sqlite
+*.sqlite*
+*.db
+
+# Logs
+*.log
