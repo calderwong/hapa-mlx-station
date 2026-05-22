@@ -183,3 +183,11 @@ Contributors may optionally opt into Bananas work-contribution tracking for attr
 - Real generation depends on the local Apple Silicon environment, mflux installation, model availability, and Hugging Face/model permissions.
 - Several root-level ad hoc test scripts reference local bearer-token values and should be reviewed before publishing or broad sharing.
 - The repo currently includes active code changes beyond this docs sweep; this README documents verified surfaces but does not assert all uncommitted runtime changes are production-ready.
+
+<!-- HAPA-README-SCREENSHOT-2026-05-22 -->
+
+## Screenshot
+
+![hapa-mlx-station UI screenshot](docs/assets/screenshots/readme-hapa-mlx-media-node.png)
+
+Hapa MLX Station / Media Node Forge UI in offline static smoke mode.
