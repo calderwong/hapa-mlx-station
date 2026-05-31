@@ -98,13 +98,13 @@ From another machine on the LAN:
 - Node health:
 
 ```bash
-curl -H 'Authorization: Bearer node_token_a' http://192.168.1.10:8723/health
+curl -H 'Authorization: Bearer ${HAPA_NODE_TOKEN}' http://192.168.1.10:8723/health
 ```
 
 - Hub capabilities (includes per-node status under `nodes`):
 
 ```bash
-curl -H 'Authorization: Bearer hub_token' http://192.168.1.10:8726/capabilities
+curl -H 'Authorization: Bearer ${HAPA_HUB_TOKEN}' http://192.168.1.10:8726/capabilities
 ```
 
 ## Routing + failover behavior
