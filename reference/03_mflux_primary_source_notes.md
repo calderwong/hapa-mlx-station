@@ -48,7 +48,7 @@ Config via env vars:
 
 - predefined names (`dev`, `schnell`, `fibo`, `z-image-turbo`, ...)
 - Hugging Face repos (example: `Freepik/flux.1-lite-8B`)
-- local paths (example: `/Users/me/models/my-model`)
+- local paths (example: `/path/to/models/my-model`)
 
 ## Python usage
 

@@ -5,6 +5,7 @@ import os
 import secrets
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Optional
 
 
 @dataclass(frozen=True)
@@ -22,7 +23,20 @@ class HubSettings:
     port: int
     token: str
     token_is_generated: bool
+    token_file: Path
     nodes: list[HubNode]
+
+
+def _default_token_file() -> Path:
+    return (Path(__file__).resolve().parent.parent / ".node_token").resolve()
+
+
+def _read_text_file(path: Path) -> Optional[str]:
+    try:
+        text = path.read_text(encoding="utf-8").strip()
+        return text or None
+    except Exception:
+        return None
 
 
 def _load_nodes() -> list[HubNode]:
@@ -67,8 +81,20 @@ def load_hub_settings() -> HubSettings:
     host = os.environ.get("HAPA_MEDIA_HUB_HOST", "127.0.0.1")
     port = int(os.environ.get("HAPA_MEDIA_HUB_PORT", "8723"))
 
-    token = os.environ.get("HAPA_MEDIA_HUB_TOKEN")
+    default_token_file = _default_token_file()
+    token_file = Path(os.environ.get("HAPA_MEDIA_HUB_TOKEN_FILE", str(default_token_file))).expanduser()
+    if token_file.is_absolute():
+        token_file = token_file.resolve()
+    else:
+        token_file = (Path.cwd() / token_file).resolve()
+
+    token = str(os.environ.get("HAPA_MEDIA_HUB_TOKEN") or "").strip() or None
     token_is_generated = False
+    if not token:
+        file_tok = _read_text_file(token_file)
+        if file_tok:
+            token = file_tok
+
     if not token:
         token = secrets.token_hex(16)
         token_is_generated = True
@@ -82,5 +108,6 @@ def load_hub_settings() -> HubSettings:
         port=port,
         token=token,
         token_is_generated=token_is_generated,
+        token_file=token_file,
         nodes=nodes,
     )

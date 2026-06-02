@@ -81,20 +81,133 @@ def _tail(text: Optional[str], max_len: int) -> str:
 
 
 class TaskWorker:
-    def __init__(self, settings: Settings):
+    def __init__(self, settings: Settings, *, max_workers: int = 1):
         self._settings = settings
         self._stop_event = threading.Event()
-        self._thread = threading.Thread(target=self._run_loop, name="hapa-media-node-worker", daemon=True)
+        try:
+            max_workers = int(max_workers)
+        except Exception:
+            max_workers = 1
+        self._max_workers = max(1, max_workers)
+
+        self._pick_lock = threading.Lock()
+        self._scale_lock = threading.Lock()
+        self._started = False
+        self._threads: list[tuple[threading.Thread, threading.Event]] = []
+        for i in range(self._max_workers):
+            stop_event = threading.Event()
+            t = threading.Thread(
+                target=self._run_loop,
+                args=(stop_event,),
+                name=f"hapa-media-node-worker-{i+1}",
+                daemon=True,
+            )
+            self._threads.append((t, stop_event))
 
     def start(self) -> None:
-        self._thread.start()
+        with self._scale_lock:
+            if self._started:
+                return
+            self._started = True
+            threads = list(self._threads)
+
+        for t, _ in threads:
+            t.start()
 
     def stop(self, timeout_seconds: float = 5.0) -> None:
         self._stop_event.set()
-        self._thread.join(timeout=timeout_seconds)
+        with self._scale_lock:
+            for _, stop_event in self._threads:
+                stop_event.set()
+            threads = list(self._threads)
 
-    def _run_loop(self) -> None:
-        while not self._stop_event.is_set():
+        for t, _ in threads:
+            if t.ident is None:
+                continue
+            t.join(timeout=timeout_seconds)
+
+    @property
+    def max_workers(self) -> int:
+        with self._scale_lock:
+            return int(self._max_workers)
+
+    def get_worker_stats(self) -> dict[str, Any]:
+        with self._scale_lock:
+            active = 0
+            retiring = 0
+            alive_total = 0
+            for t, stop_event in self._threads:
+                if t.ident is not None and not t.is_alive():
+                    continue
+                if t.ident is None:
+                    active += 1
+                    alive_total += 1
+                    continue
+                alive_total += 1
+                if stop_event.is_set():
+                    retiring += 1
+                else:
+                    active += 1
+
+            return {
+                "max_workers": int(self._max_workers),
+                "active_workers": int(active),
+                "retiring_workers": int(retiring),
+                "alive_workers": int(alive_total),
+            }
+
+    def set_max_workers(self, max_workers: int) -> dict[str, Any]:
+        try:
+            max_workers = int(max_workers)
+        except Exception:
+            max_workers = 1
+        max_workers = max(1, max_workers)
+
+        with self._scale_lock:
+            self._max_workers = max_workers
+
+            next_index = 1
+            for t, _ in self._threads:
+                name = str(getattr(t, "name", ""))
+                if name.startswith("hapa-media-node-worker-"):
+                    try:
+                        idx = int(name.rsplit("-", 1)[-1])
+                    except Exception:
+                        idx = 0
+                    next_index = max(next_index, idx + 1)
+            active_threads = [
+                (t, e) for (t, e) in self._threads if (not e.is_set()) and (t.ident is None or t.is_alive())
+            ]
+            active = len(active_threads)
+
+            if max_workers > active:
+                to_add = max_workers - active
+                for _ in range(to_add):
+                    stop_event = threading.Event()
+                    t = threading.Thread(
+                        target=self._run_loop,
+                        args=(stop_event,),
+                        name=f"hapa-media-node-worker-{next_index}",
+                        daemon=True,
+                    )
+                    next_index += 1
+                    self._threads.append((t, stop_event))
+                    if self._started:
+                        t.start()
+            elif max_workers < active:
+                to_retire = active - max_workers
+                for t, stop_event in reversed(self._threads):
+                    if to_retire <= 0:
+                        break
+                    if stop_event.is_set():
+                        continue
+                    stop_event.set()
+                    to_retire -= 1
+
+        return self.get_worker_stats()
+
+    def _run_loop(self, thread_stop_event: threading.Event) -> None:
+        while not self._stop_event.is_set() and not thread_stop_event.is_set():
             task_id = self._pick_next_task_id()
             if not task_id:
                 self._stop_event.wait(0.5)
@@ -116,11 +229,12 @@ class TaskWorker:
                 )
 
     def _pick_next_task_id(self) -> Optional[str]:
-        task_ids = list_task_ids_by_status(self._settings.db_path, ["queued"])
-        for task_id in task_ids:
-            if claim_task_for_run(self._settings.db_path, task_id):
-                return task_id
-        return None
+        with self._pick_lock:
+            task_ids = list_task_ids_by_status(self._settings.db_path, ["queued"])
+            for task_id in task_ids:
+                if claim_task_for_run(self._settings.db_path, task_id):
+                    return task_id
+            return None
 
     def _process_task(self, task_id: str) -> None:
         task = get_task(self._settings.db_path, task_id)

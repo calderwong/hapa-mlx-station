@@ -10,6 +10,7 @@
 - `hapa_media_node/` owns the media node, hub, queue, storage, worker, and browser UI.
 - `hapa_keys_node/` owns the local secret/key proxy surface included in this station.
 - `reference/` contains API contracts, multi-machine setup notes, and design context.
+- `docs/PUBLICATION_BOUNDARY.md` defines what belongs in the public source repo versus `hapa-vault`.
 - `tests/` and root verification scripts capture current smoke/self-test behavior.
 - `SELF_TEST_PROTOCOL.md`, when present, is the local protocol note for station self-tests.
 

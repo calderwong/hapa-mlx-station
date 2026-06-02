@@ -15,11 +15,12 @@ Hapa MLX Station is a local compute and embodiment node: it turns Hapa prompts, 
 
 Related wiki/runbook anchors:
 
-- Global wiki node note: `/Users/calderwong/Desktop/Hapa_Worldbuilding_Wiki/Nodes/Existing/hapa-mlx-station.md`
-- Overwatch media node runbook: `/Users/calderwong/Desktop/.Overwatch/nodes/MAC_HAPA_MEDIA_NODE.md`
-- Overwatch media hub runbook: `/Users/calderwong/Desktop/.Overwatch/nodes/MAC_HAPA_MEDIA_HUB.md`
+- Global wiki node note: `Hapa_Worldbuilding_Wiki/Nodes/Existing/hapa-mlx-station.md`
+- Overwatch media node runbook: `.Overwatch/nodes/MAC_HAPA_MEDIA_NODE.md`
+- Overwatch media hub runbook: `.Overwatch/nodes/MAC_HAPA_MEDIA_HUB.md`
 - API contract: `reference/05_api_contract_v1.md`
 - Multi-machine setup: `reference/06_multi_machine_setup.md`
+- Publication boundary: `docs/PUBLICATION_BOUNDARY.md`
 
 ## Requirements
 
@@ -32,7 +33,7 @@ Related wiki/runbook anchors:
 ## Install
 
 ```bash
-cd /Users/calderwong/hapa-mlx-station
+cd hapa-mlx-station
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
@@ -204,7 +205,7 @@ Apple Silicon media-generation station and hub that exposes local image/media ge
 ### Current status
 
 - Status: **active media node**.
-- Local source root: `/Users/calderwong/hapa-mlx-station`.
+- Expected source root in `hapa-system`: `hapa-mlx-station/`.
 - This README is intended to be useful to both human operators and future agents: it should explain what the node is for, what it consumes, what it emits, how it connects to other Hapa nodes, and what should stay out of git.
 
 ### Inputs
@@ -225,15 +226,15 @@ Apple Silicon media-generation station and hub that exposes local image/media ge
 
 ### Related Hapa nodes
 
-- [Hapa AG / Dev Proto](file:///Users/calderwong/Desktop/hapa-dev-proto) — Primary local-first app; many nodes feed it cards, assets, chat, debug, or projection data.
-- [Hapa Worldbuilding Wiki](file:///Users/calderwong/Desktop/Hapa_Worldbuilding_Wiki) — Canonical Markdown graph for lore, nodes, names, cards, systems, and provenance.
-- [Overwatch](file:///Users/calderwong/Desktop/.Overwatch) — Operations map: inventory, source index, task inbox, protocols, and runbooks.
-- [Hapa Telemetry Node](file:///Users/calderwong/Desktop/hapa-telemetry-node) — Discovery/monitoring hub for node health, capabilities, launchers, and relationships.
-- [Hapa Keys Node](file:///Users/calderwong/Desktop/hapa-keys-node) — Local key vault used by authenticated nodes and tools.
-- [Hapa Lore Node](file:///Users/calderwong/Desktop/hapa-lore-node) — Chronicle/canon service for daily progress, lore, and searchable wisdom.
-- [Hapa Anvil Node](file:///Users/calderwong/Desktop/hapa-anvil-node) — Card standardization/evaluation/forge node for turning raw card ideas into usable artifacts.
-- [Hapa Janus World Node](file:///Users/calderwong/Desktop/hapa-janus-world-node) — World-state truth kernel and event tape for Janus/desktop simulation work.
-- [Hapa Lance Node](file:///Users/calderwong/Desktop/hapa-lance-node) — Local indexing/projection layer for cards, wiki chunks, embeddings, and multimodal records.
+- `hapa-dev-proto` — Primary local-first app; many nodes feed it cards, assets, chat, debug, or projection data.
+- `Hapa_Worldbuilding_Wiki` — Canonical Markdown graph for lore, nodes, names, cards, systems, and provenance.
+- `.Overwatch` — Operations map: inventory, source index, task inbox, protocols, and runbooks.
+- `hapa-telemetry-node` — Discovery/monitoring hub for node health, capabilities, launchers, and relationships.
+- `hapa-keys-node` — Local key vault used by authenticated nodes and tools.
+- `hapa-lore-node` — Chronicle/canon service for daily progress, lore, and searchable wisdom.
+- `hapa-anvil-node` — Card standardization/evaluation/forge node for turning raw card ideas into usable artifacts.
+- `hapa-janus-world-node` — World-state truth kernel and event tape for Janus/desktop simulation work.
+- `hapa-lance-node` — Local indexing/projection layer for cards, wiki chunks, embeddings, and multimodal records.
 
 ### Operating contract
 

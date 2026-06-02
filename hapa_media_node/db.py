@@ -50,6 +50,18 @@ def init_db(db_path: Path) -> None:
             )
             """
         )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS presets (
+              preset_id TEXT PRIMARY KEY,
+              name TEXT NOT NULL,
+              request_json TEXT NOT NULL,
+              thumbnail_asset_id TEXT,
+              created_at TEXT NOT NULL,
+              updated_at TEXT NOT NULL
+            )
+            """
+        )
         conn.commit()
 
 
@@ -205,3 +217,170 @@ def get_asset(db_path: Path, asset_id: str) -> Optional[dict[str, Any]]:
         result = dict(row)
         result["metadata"] = json.loads(result.pop("metadata_json"))
         return result
+
+
+def count_tasks_by_status(db_path: Path, statuses: Iterable[str]) -> int:
+    statuses_list = [str(s).strip() for s in list(statuses) if str(s).strip()]
+    if not statuses_list:
+        return 0
+
+    placeholders = ",".join(["?"] * len(statuses_list))
+
+    with open_conn(db_path) as conn:
+        row = conn.execute(
+            f"SELECT COUNT(*) AS c FROM tasks WHERE status IN ({placeholders})",
+            tuple(statuses_list),
+        ).fetchone()
+        if not row:
+            return 0
+        return int(row["c"] or 0)
+
+
+def list_tasks(
+    db_path: Path,
+    *,
+    statuses: Optional[Iterable[str]] = None,
+    limit: int = 50,
+    offset: int = 0,
+    order_by: str = "created_at",
+    order_dir: str = "ASC",
+) -> list[dict[str, Any]]:
+    limit = int(limit)
+    offset = int(offset)
+    if limit <= 0:
+        return []
+
+    limit = min(limit, 200)
+    offset = max(0, offset)
+
+    order_by = str(order_by or "").strip() or "created_at"
+    order_dir = str(order_dir or "").strip().upper() or "ASC"
+
+    allowed_order_by = {"created_at", "updated_at", "started_at", "finished_at"}
+    if order_by not in allowed_order_by:
+        raise ValueError(f"Invalid order_by: {order_by}")
+    if order_dir not in {"ASC", "DESC"}:
+        raise ValueError(f"Invalid order_dir: {order_dir}")
+
+    params: list[Any] = []
+    where_clause = ""
+
+    statuses_list: list[str] = []
+    if statuses is not None:
+        statuses_list = [str(s).strip() for s in list(statuses) if str(s).strip()]
+    if statuses_list:
+        placeholders = ",".join(["?"] * len(statuses_list))
+        where_clause = f" WHERE status IN ({placeholders})"
+        params.extend(statuses_list)
+
+    query = (
+        "SELECT * FROM tasks"
+        + where_clause
+        + f" ORDER BY {order_by} {order_dir}"
+        + " LIMIT ? OFFSET ?"
+    )
+    params.extend([limit, offset])
+
+    with open_conn(db_path) as conn:
+        rows = conn.execute(query, tuple(params)).fetchall()
+
+    results: list[dict[str, Any]] = []
+    for row in rows:
+        task = dict(row)
+        task["request"] = json.loads(task.pop("request_json"))
+        results.append(task)
+    return results
+
+
+def create_preset(
+    db_path: Path,
+    *,
+    preset_id: str,
+    name: str,
+    request: dict[str, Any],
+    thumbnail_asset_id: Optional[str],
+) -> None:
+    now = utc_now_iso()
+
+    with open_conn(db_path) as conn:
+        conn.execute(
+            """
+            INSERT INTO presets (
+              preset_id, name, request_json, thumbnail_asset_id,
+              created_at, updated_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (
+                preset_id,
+                name,
+                json.dumps(request),
+                thumbnail_asset_id,
+                now,
+                now,
+            ),
+        )
+        conn.commit()
+
+
+def get_preset(db_path: Path, preset_id: str) -> Optional[dict[str, Any]]:
+    with open_conn(db_path) as conn:
+        row = conn.execute(
+            "SELECT * FROM presets WHERE preset_id = ?",
+            (preset_id,),
+        ).fetchone()
+        if not row:
+            return None
+
+        result = dict(row)
+        result["request"] = json.loads(result.pop("request_json"))
+        return result
+
+
+def list_presets(
+    db_path: Path,
+    *,
+    limit: int = 50,
+    offset: int = 0,
+    order_by: str = "created_at",
+    order_dir: str = "DESC",
+) -> list[dict[str, Any]]:
+    limit = int(limit)
+    offset = int(offset)
+    if limit <= 0:
+        return []
+
+    limit = min(limit, 200)
+    offset = max(0, offset)
+
+    order_by = str(order_by or "").strip() or "created_at"
+    order_dir = str(order_dir or "").strip().upper() or "DESC"
+
+    allowed_order_by = {"created_at", "updated_at", "name"}
+    if order_by not in allowed_order_by:
+        raise ValueError(f"Invalid order_by: {order_by}")
+    if order_dir not in {"ASC", "DESC"}:
+        raise ValueError(f"Invalid order_dir: {order_dir}")
+
+    with open_conn(db_path) as conn:
+        rows = conn.execute(
+            f"SELECT * FROM presets ORDER BY {order_by} {order_dir} LIMIT ? OFFSET ?",
+            (limit, offset),
+        ).fetchall()
+
+    results: list[dict[str, Any]] = []
+    for row in rows:
+        preset = dict(row)
+        preset["request"] = json.loads(preset.pop("request_json"))
+        results.append(preset)
+    return results
+
+
+def delete_preset(db_path: Path, preset_id: str) -> bool:
+    with open_conn(db_path) as conn:
+        cur = conn.execute(
+            "DELETE FROM presets WHERE preset_id = ?",
+            (preset_id,),
+        )
+        conn.commit()
+        return cur.rowcount == 1
