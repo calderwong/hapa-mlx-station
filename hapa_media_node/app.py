@@ -30,7 +30,7 @@ from .db import (
     utc_now_iso,
 )
 from .db import create_task as db_create_task
-from .worker import ALLOWED_QUANTIZE, DEFAULT_STEPS, TaskWorker
+from .worker import ALLOWED_QUANTIZE, DEFAULT_STEPS, DEFAULT_GUIDANCE, TaskWorker
 
 
 _B64_ALLOWED = set("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=")
@@ -200,6 +200,11 @@ class ImageGenerationRequest(BaseModel):
     quantize: Optional[int] = Field(default=8)
     guidance: Optional[float] = None
     low_ram: bool = False
+    preset: Optional[str] = Field(default=None)
+    strict_caption_validation: bool = False
+    mlx_cache_limit_gb: Optional[int] = Field(default=None, ge=1)
+    consistency_lora: bool = True
+    illustration_lora: bool = True
 
 
 class PresetCreateRequest(BaseModel):
@@ -230,7 +235,19 @@ def _require_admin(request: Request) -> None:
 
 def _validate_model_request(model: str, base_model: Optional[str]) -> None:
     model = model.strip()
-    if model in {"schnell", "dev", "krea-dev", "fibo", "z-image-turbo"}:
+    if model in {
+        "schnell",
+        "dev",
+        "krea-dev",
+        "fibo",
+        "z-image-turbo",
+        "flux2-klein-4b",
+        "flux2-klein-9b",
+        "flux2-klein-9b-kv",
+        "flux2-klein-base-4b",
+        "flux2-klein-base-9b",
+        "ideogram4",
+    }:
         return
 
     if not base_model:
@@ -591,7 +608,19 @@ def create_app() -> FastAPI:
             "modalities": {
                 "image": {
                     "engines": ["mflux"],
-                    "models": ["schnell", "dev", "krea-dev", "z-image-turbo", "fibo"],
+                    "models": [
+                        "schnell",
+                        "dev",
+                        "krea-dev",
+                        "z-image-turbo",
+                        "fibo",
+                        "flux2-klein-4b",
+                        "flux2-klein-9b",
+                        "flux2-klein-9b-kv",
+                        "flux2-klein-base-4b",
+                        "flux2-klein-base-9b",
+                        "ideogram4",
+                    ],
                     "modes": ["txt2img", "img2img", "fill", "depth", "controlnet", "redux", "upscale"],
                     "features": [
                         "txt2img",
@@ -610,6 +639,8 @@ def create_app() -> FastAPI:
                         "guidance",
                         "low_ram",
                         "metadata",
+                        "consistency_lora",
+                        "illustration_lora",
                     ],
                     "input_fields_base64": [
                         "image_base64",
@@ -633,6 +664,7 @@ def create_app() -> FastAPI:
                     "lora_fields": ["lora_style", "lora_paths", "lora_scales"],
                     "allowed_quantize": sorted(ALLOWED_QUANTIZE),
                     "default_steps": DEFAULT_STEPS,
+                    "default_guidance": DEFAULT_GUIDANCE,
                     "third_party_model_support": {
                         "supported": True,
                         "requires_base_model": True,
@@ -665,7 +697,14 @@ def create_app() -> FastAPI:
         _validate_model_request(model, base_model)
         _validate_quantize(body.quantize)
 
+        if model == "ideogram4" and mode != "txt2img":
+            raise HTTPException(
+                status_code=400,
+                detail="Ideogram 4 only supports txt2img mode",
+            )
+
         steps = body.steps if body.steps is not None else DEFAULT_STEPS.get(model, 4)
+        guidance = body.guidance if body.guidance is not None else DEFAULT_GUIDANCE.get(model)
 
         width = body.width
         height = body.height
@@ -687,8 +726,13 @@ def create_app() -> FastAPI:
             "steps": steps,
             "seed": body.seed,
             "quantize": body.quantize,
-            "guidance": body.guidance,
+            "guidance": guidance,
             "low_ram": body.low_ram,
+            "preset": body.preset,
+            "strict_caption_validation": body.strict_caption_validation,
+            "mlx_cache_limit_gb": body.mlx_cache_limit_gb,
+            "consistency_lora": body.consistency_lora,
+            "illustration_lora": body.illustration_lora,
         }
 
         if width is not None:

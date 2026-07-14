@@ -1188,6 +1188,12 @@
                     <option value="krea-dev">krea-dev</option>
                     <option value="z-image-turbo">z-image-turbo</option>
                     <option value="fibo">fibo</option>
+                    <option value="flux2-klein-4b">flux2-klein-4b</option>
+                    <option value="flux2-klein-9b">flux2-klein-9b</option>
+                    <option value="flux2-klein-9b-kv">flux2-klein-9b-kv</option>
+                    <option value="flux2-klein-base-4b">flux2-klein-base-4b</option>
+                    <option value="flux2-klein-base-9b">flux2-klein-base-9b</option>
+                    <option value="ideogram4">ideogram 4</option>
                   </select>
                 </div>
                 <div class="field">
@@ -1297,6 +1303,22 @@
                 <select id="low_ram">
                   <option value="0">off</option>
                   <option value="1">on</option>
+                </select>
+              </div>
+
+              <div class="field" id="field_consistency_lora" style="display: none;">
+                <label for="consistency_lora">Consistency Lock (Flux.2 Klein 9B)</label>
+                <select id="consistency_lora">
+                  <option value="1">on (recommended)</option>
+                  <option value="0">off</option>
+                </select>
+              </div>
+
+              <div class="field" id="field_illustration_lora" style="display: none;">
+                <label for="illustration_lora">Illustration Style (Flux.2 Klein 9B)</label>
+                <select id="illustration_lora">
+                  <option value="1">on (recommended)</option>
+                  <option value="0">off</option>
                 </select>
               </div>
             </details>
@@ -1826,7 +1848,11 @@
 
         if (!prompt) throw new Error('Prompt required');
 
-        const builtin = new Set(['schnell', 'dev', 'krea-dev', 'fibo', 'z-image-turbo']);
+        const builtin = new Set([
+          'schnell', 'dev', 'krea-dev', 'fibo', 'z-image-turbo',
+          'flux2-klein-4b', 'flux2-klein-9b', 'flux2-klein-9b-kv',
+          'flux2-klein-base-4b', 'flux2-klein-base-9b', 'ideogram4'
+        ]);
         if (model && !builtin.has(model) && !baseModel) {
           throw new Error('Base model required for third-party model');
         }
@@ -1847,6 +1873,8 @@
           quantize: getNumber('quantize'),
           guidance: getNumber('guidance'),
           low_ram: getValue('low_ram').trim() === '1',
+          consistency_lora: el('consistency_lora') ? getValue('consistency_lora').trim() === '1' : true,
+          illustration_lora: el('illustration_lora') ? getValue('illustration_lora').trim() === '1' : true,
         };
 
         payload.image_strength = getNumber('image_strength');
@@ -2935,13 +2963,18 @@
         const req = Array.from(required.values());
         el('attachHint').textContent = req.length ? 'required: ' + req.join(' ') : 'none';
         refreshAttachmentHints();
+        refreshConsistencyLoraUI();
       }
 
       function refreshModelHints() {
         const model = getValue('model').trim();
         const baseModelEl = el('base_model');
         const hint = el('baseModelHint');
-        const builtin = new Set(['schnell', 'dev', 'krea-dev', 'fibo', 'z-image-turbo']);
+        const builtin = new Set([
+          'schnell', 'dev', 'krea-dev', 'fibo', 'z-image-turbo',
+          'flux2-klein-4b', 'flux2-klein-9b', 'flux2-klein-9b-kv',
+          'flux2-klein-base-4b', 'flux2-klein-base-9b', 'ideogram4'
+        ]);
         const needs = model && !builtin.has(model);
         if (needs) {
           baseModelEl.style.borderColor = 'rgba(251, 191, 36, 0.55)';
@@ -2960,6 +2993,23 @@
         } else if (!getValue('steps').trim()) {
           stepsEl.placeholder = '(auto)';
         }
+
+        const guidanceDefaults = image.default_guidance || null;
+        const guidanceEl = el('guidance');
+        if (guidanceDefaults && typeof guidanceDefaults === 'object' && guidanceDefaults[model] !== undefined && guidanceDefaults[model] !== null && !getValue('guidance').trim()) {
+          guidanceEl.placeholder = '(auto: ' + String(guidanceDefaults[model]) + ')';
+        } else if (!getValue('guidance').trim()) {
+          guidanceEl.placeholder = '(auto)';
+        }
+        refreshConsistencyLoraUI();
+      }
+
+      function refreshConsistencyLoraUI() {
+        const mode = getValue('mode').trim() || 'txt2img';
+        const model = getValue('model').trim();
+        const isKlein9B = model === 'flux2-klein-9b' || model === 'flux2-klein-9b-kv';
+        setFieldVisible('field_consistency_lora', mode === 'img2img' && isKlein9B);
+        setFieldVisible('field_illustration_lora', mode === 'img2img' && isKlein9B);
       }
 
       function updateFromCaps(caps) {
@@ -3377,6 +3427,12 @@
         }
         setNum('guidance', req.guidance);
         if (req.low_ram !== undefined && el('low_ram')) el('low_ram').value = req.low_ram ? '1' : '0';
+        if (req.consistency_lora !== undefined && el('consistency_lora')) {
+          el('consistency_lora').value = req.consistency_lora ? '1' : '0';
+        }
+        if (req.illustration_lora !== undefined && el('illustration_lora')) {
+          el('illustration_lora').value = req.illustration_lora ? '1' : '0';
+        }
 
         setNum('image_strength', req.image_strength);
         setNum('controlnet_strength', req.controlnet_strength);

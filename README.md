@@ -13,6 +13,8 @@ Verified in this docs sweep: source files, CLI parser, API route declarations, r
 
 Hapa MLX Station is a local compute and embodiment node: it turns Hapa prompts, lore, avatar/worldbuilding requests, and other agent outputs into local media artifacts on Apple Silicon. It is also a proving ground for local-first node patterns used elsewhere in Hapa: bearer-token auth, health/capabilities endpoints, SQLite-backed truth, artifact storage, hub routing, and self-test protocols.
 
+**If you arrived directly at the media station (very common):** For the complete constellation overview, practical quickstart (how to launch/verify this + other core nodes), architecture, glossary, and Black Horizon fleet context, first read the **Hapa front door**: `~/Desktop/hapa/README.md` (especially the new `docs/NEW_AGENT_QUICKSTART.md` and `docs/ECOSYSTEM_ARCHITECTURE.md`).
+
 Related wiki/runbook anchors:
 
 - Global wiki node note: `Hapa_Worldbuilding_Wiki/Nodes/Existing/hapa-mlx-station.md`

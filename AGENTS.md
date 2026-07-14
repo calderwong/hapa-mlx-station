@@ -38,3 +38,11 @@ python3 -m hapa_media_node --help
 ```
 
 Runtime media checks require configured dependencies and tokens. Prefer self-test or dry-run evidence before changing publication status.
+
+## Completion Commit Protocol
+
+- Source or documentation work is not complete until relevant checks pass and the intended changes are captured in a focused commit.
+- Inspect `git status` and the staged diff; stage only task files.
+- Never commit credentials, runtime databases, logs, generated media, build output, private payloads, or workstation-specific absolute paths.
+- Preserve the configured Git identity; never rewrite global identity. A commit does not authorize a push, merge, release, or deployment beyond explicit task authority.
+- If required verification fails, record the exact blocker and leave the repository reviewable instead of calling the work complete.

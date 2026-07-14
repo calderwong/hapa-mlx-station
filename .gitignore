@@ -33,3 +33,6 @@ package-lock.json
 
 # Logs
 *.log
+*.png
+data_hub/
+graphify-out/

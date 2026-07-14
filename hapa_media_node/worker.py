@@ -27,6 +27,26 @@ DEFAULT_STEPS: dict[str, int] = {
     "krea-dev": 25,
     "z-image-turbo": 9,
     "fibo": 20,
+    "flux2-klein-4b": 4,
+    "flux2-klein-9b": 4,
+    "flux2-klein-9b-kv": 4,
+    "flux2-klein-base-4b": 50,
+    "flux2-klein-base-9b": 50,
+    "ideogram4": 20,
+}
+
+DEFAULT_GUIDANCE: dict[str, Optional[float]] = {
+    "schnell": 1.0,
+    "dev": 3.5,
+    "krea-dev": 3.5,
+    "z-image-turbo": 1.0,
+    "fibo": 3.5,
+    "flux2-klein-4b": 1.0,
+    "flux2-klein-9b": 1.0,
+    "flux2-klein-9b-kv": 1.0,
+    "flux2-klein-base-4b": 3.5,
+    "flux2-klein-base-9b": 3.5,
+    "ideogram4": None,
 }
 
 ALLOWED_QUANTIZE: set[int] = {3, 4, 5, 6, 8}
@@ -265,6 +285,31 @@ class TaskWorker:
             if not lora_scales:
                 lora_scales = None
 
+        consistency_lora = bool(req.get("consistency_lora") if req.get("consistency_lora") is not None else True)
+        if mode == "img2img" and model in {"flux2-klein-9b", "flux2-klein-9b-kv"} and consistency_lora:
+            if lora_paths is None:
+                lora_paths = []
+            if lora_scales is None:
+                lora_scales = []
+            consistency_path = "dx8152/Flux2-Klein-9B-Consistency:Flux2-Klein-9B-consistency-V2.safetensors"
+            if consistency_path not in lora_paths:
+                lora_paths.append(consistency_path)
+                lora_scales.append(0.6)
+
+        illustration_lora = bool(req.get("illustration_lora") if req.get("illustration_lora") is not None else True)
+        if mode == "img2img" and model in {"flux2-klein-9b", "flux2-klein-9b-kv"} and illustration_lora:
+            if lora_paths is None:
+                lora_paths = []
+            if lora_scales is None:
+                lora_scales = []
+            path_to_use = os.environ.get(
+                "HAPA_MLX_ILLUSTRATION_LORA",
+                str(Path.home() / "Downloads" / "HyperdetailedIllustrationKlein9b.safetensors"),
+            )
+            if path_to_use not in lora_paths:
+                lora_paths.append(path_to_use)
+                lora_scales.append(1.2)
+
         if not prompt:
             raise ValueError("Missing prompt")
         if not model:
@@ -284,6 +329,8 @@ class TaskWorker:
         guidance = req.get("guidance")
         if guidance is not None:
             guidance = float(guidance)
+        else:
+            guidance = DEFAULT_GUIDANCE.get(model)
 
         low_ram = bool(req.get("low_ram") or False)
 
@@ -311,6 +358,12 @@ class TaskWorker:
             redux_image_strengths = [float(s) for s in list(redux_image_strengths)]
             if not redux_image_strengths:
                 redux_image_strengths = None
+
+        preset = req.get("preset")
+        strict_caption_validation = bool(req.get("strict_caption_validation") or False)
+        mlx_cache_limit_gb = req.get("mlx_cache_limit_gb")
+        if mlx_cache_limit_gb is not None:
+            mlx_cache_limit_gb = int(mlx_cache_limit_gb)
 
         input_tmp_paths: list[str] = []
         if image_path_rel:
@@ -395,6 +448,9 @@ class TaskWorker:
                     image_strength=image_strength,
                     controlnet_strength=controlnet_strength,
                     redux_image_strengths=redux_image_strengths,
+                    preset=preset,
+                    strict_caption_validation=strict_caption_validation,
+                    mlx_cache_limit_gb=mlx_cache_limit_gb,
                 )
 
                 proc_result = run_mflux_generate(cmd)
