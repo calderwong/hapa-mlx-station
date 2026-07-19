@@ -182,6 +182,8 @@ class ImageGenerationRequest(BaseModel):
     lora_scales: Optional[list[float]] = None
     image_base64: Optional[str] = None
     image_asset_id: Optional[str] = None
+    images_base64: Optional[list[str]] = None
+    image_asset_ids: Optional[list[str]] = None
     masked_image_base64: Optional[str] = None
     masked_image_asset_id: Optional[str] = None
     depth_image_base64: Optional[str] = None
@@ -625,6 +627,7 @@ def create_app() -> FastAPI:
                     "features": [
                         "txt2img",
                         "img2img",
+                        "multi_reference_img2img",
                         "fill",
                         "depth",
                         "controlnet",
@@ -644,6 +647,7 @@ def create_app() -> FastAPI:
                     ],
                     "input_fields_base64": [
                         "image_base64",
+                        "images_base64",
                         "masked_image_base64",
                         "depth_image_base64",
                         "controlnet_image_base64",
@@ -651,7 +655,7 @@ def create_app() -> FastAPI:
                     ],
                     "mode_inputs_base64": {
                         "txt2img": {"required": [], "optional": []},
-                        "img2img": {"required": ["image_base64"], "optional": []},
+                        "img2img": {"required": ["image_base64"], "optional": ["images_base64"]},
                         "fill": {
                             "required": ["image_base64", "masked_image_base64"],
                             "optional": [],
@@ -661,6 +665,9 @@ def create_app() -> FastAPI:
                         "redux": {"required": ["redux_images_base64"], "optional": []},
                         "upscale": {"required": ["controlnet_image_base64"], "optional": []},
                     },
+                    "mode_input_alternatives": {
+                        "img2img": [["image_base64"], ["images_base64"], ["image_asset_ids"]],
+                    },
                     "lora_fields": ["lora_style", "lora_paths", "lora_scales"],
                     "allowed_quantize": sorted(ALLOWED_QUANTIZE),
                     "default_steps": DEFAULT_STEPS,
@@ -669,6 +676,50 @@ def create_app() -> FastAPI:
                         "supported": True,
                         "requires_base_model": True,
                     },
+                    "multi_reference_img2img": {
+                        "models": ["flux2-klein-4b", "flux2-klein-9b", "flux2-klein-9b-kv"],
+                        "ordered_input_fields": ["images_base64", "image_asset_ids"],
+                        "minimum_references": 1,
+                        "maximum_references": 4,
+                    },
+                    "workflow_presets": [
+                        {
+                            "id": "hapa_avatar_pair_comic_panel_quality_v1",
+                            "status": "provisional_measured_red_bella",
+                            "operation": "avatar_pair_action_in_setting",
+                            "mode": "img2img",
+                            "model": "flux2-klein-9b",
+                            "ordered_inputs": ["setting", "avatar_a", "avatar_b"],
+                            "settings": {
+                                "width": 1152,
+                                "height": 768,
+                                "steps": 4,
+                                "guidance": 1.0,
+                                "quantize": None,
+                            },
+                            "prompt_contract": [
+                                "task",
+                                "scene",
+                                "subjects",
+                                "relationship",
+                                "style",
+                                "lighting",
+                                "composition",
+                                "exclusions",
+                            ],
+                            "optional_finisher": {
+                                "node": "hapa-krea2-identity-node",
+                                "operation": "comic_panel_restyle",
+                                "preset": "comic_panel_restyle_quality",
+                            },
+                            "warnings": [
+                                "Use a stable setting plate when location continuity matters.",
+                                "Describe each reference, role, position, action, identity, and wardrobe separately.",
+                                "Review faces, hands, equipment ownership, floor contact, shadows, and accidental identity blending.",
+                                "FLUX.2 Klein 9B is noncommercial and requires a human review or compliant output filter before use.",
+                            ],
+                        }
+                    ],
                 }
             },
         }
@@ -742,7 +793,44 @@ def create_app() -> FastAPI:
 
         try:
             if mode == "img2img":
-                if body.image_base64:
+                images = body.images_base64 or []
+                asset_ids = [str(v).strip() for v in (body.image_asset_ids or []) if str(v).strip()]
+                has_single = bool(body.image_base64 or body.image_asset_id)
+                if has_single and (images or asset_ids):
+                    raise HTTPException(
+                        status_code=400,
+                        detail="use either the single-image fields or the ordered multi-reference fields",
+                    )
+                if images and asset_ids:
+                    raise HTTPException(
+                        status_code=400,
+                        detail="use either images_base64 or image_asset_ids, not both",
+                    )
+                if images or asset_ids:
+                    if model not in {"flux2-klein-4b", "flux2-klein-9b", "flux2-klein-9b-kv"}:
+                        raise HTTPException(
+                            status_code=400,
+                            detail="multiple img2img references require a FLUX.2 Klein edit model",
+                        )
+                    if not 1 <= len(images or asset_ids) <= 4:
+                        raise HTTPException(
+                            status_code=400,
+                            detail="multi-reference img2img requires 1 to 4 ordered images",
+                        )
+                    image_paths: list[str] = []
+                    if images:
+                        for idx, image in enumerate(images):
+                            rel = _write_base64_image_to_tmp(settings.storage_dir, image, prefix=f"image_{idx}")
+                            tmp_paths.append(rel)
+                            image_paths.append(rel)
+                        body.images_base64 = None
+                    else:
+                        for asset_id in asset_ids:
+                            image_paths.append(_asset_id_to_stored_path(settings, asset_id))
+                        req["image_asset_ids"] = asset_ids
+                        body.image_asset_ids = None
+                    req["image_paths"] = image_paths
+                elif body.image_base64:
                     rel = _write_base64_image_to_tmp(settings.storage_dir, body.image_base64, prefix="image")
                     tmp_paths.append(rel)
                     req["image_path"] = rel
@@ -755,7 +843,7 @@ def create_app() -> FastAPI:
                 else:
                     raise HTTPException(
                         status_code=400,
-                        detail="image_base64 or image_asset_id is required for img2img",
+                        detail="an image or ordered image references are required for img2img",
                     )
                 if body.image_strength is not None:
                     req["image_strength"] = body.image_strength

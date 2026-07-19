@@ -335,6 +335,11 @@ class TaskWorker:
         low_ram = bool(req.get("low_ram") or False)
 
         image_path_rel = (str(req.get("image_path")).strip() if req.get("image_path") else None) or None
+        image_paths_rel = req.get("image_paths")
+        if image_paths_rel is not None:
+            image_paths_rel = [str(path).strip() for path in list(image_paths_rel) if str(path).strip()]
+            if not image_paths_rel:
+                image_paths_rel = None
         masked_image_path_rel = (str(req.get("masked_image_path")).strip() if req.get("masked_image_path") else None) or None
         depth_image_path_rel = (str(req.get("depth_image_path")).strip() if req.get("depth_image_path") else None) or None
         controlnet_image_path_rel = (str(req.get("controlnet_image_path")).strip() if req.get("controlnet_image_path") else None) or None
@@ -368,6 +373,8 @@ class TaskWorker:
         input_tmp_paths: list[str] = []
         if image_path_rel:
             input_tmp_paths.append(image_path_rel)
+        if image_paths_rel:
+            input_tmp_paths.extend(image_paths_rel)
         if masked_image_path_rel:
             input_tmp_paths.append(masked_image_path_rel)
         if depth_image_path_rel:
@@ -401,6 +408,11 @@ class TaskWorker:
                 proc_result = {"stdout": "", "stderr": ""}
             else:
                 image_abs = _resolve_path_under_root(self._settings.storage_dir, image_path_rel) if image_path_rel else None
+                images_abs = (
+                    [_resolve_path_under_root(self._settings.storage_dir, path) for path in image_paths_rel]
+                    if image_paths_rel
+                    else None
+                )
                 masked_abs = (
                     _resolve_path_under_root(self._settings.storage_dir, masked_image_path_rel)
                     if masked_image_path_rel
@@ -441,6 +453,7 @@ class TaskWorker:
                     low_ram=low_ram,
                     output_path=output_abs,
                     image_path=image_abs,
+                    image_paths=images_abs,
                     masked_image_path=masked_abs,
                     depth_image_path=depth_abs,
                     controlnet_image_path=control_abs,
@@ -517,6 +530,7 @@ class TaskWorker:
             "lora_paths": lora_paths,
             "lora_scales": lora_scales,
             "image_strength": image_strength,
+            "image_reference_count": len(image_paths_rel or ([] if image_path_rel is None else [image_path_rel])),
             "controlnet_strength": controlnet_strength,
             "redux_image_strengths": redux_image_strengths,
             "steps": steps,

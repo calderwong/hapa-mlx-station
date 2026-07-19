@@ -126,6 +126,13 @@ def test_app_validation():
         illustration_lora=False
     )
     assert req3.illustration_lora is False
+    multi = ImageGenerationRequest(
+        mode="img2img",
+        prompt="two characters in a scene",
+        model="flux2-klein-9b",
+        image_asset_ids=["scene", "avatar-a", "avatar-b"],
+    )
+    assert multi.image_asset_ids == ["scene", "avatar-a", "avatar-b"]
     print("✅ Pydantic parsing test passed!")
 
 
@@ -176,6 +183,34 @@ def test_new_defaults_and_routing():
     assert "/tmp/input.png" in cmd_edit
     assert "--image-path" not in cmd_edit
     assert "--image-strength" not in cmd_edit
+
+    cmd_multi = build_mflux_command(
+        settings,
+        mode="img2img",
+        prompt="two characters running in a scene",
+        negative_prompt=None,
+        model="flux2-klein-9b",
+        base_model=None,
+        lora_style=None,
+        lora_paths=None,
+        lora_scales=None,
+        steps=4,
+        seed=73101,
+        width=1152,
+        height=768,
+        quantize=None,
+        guidance=1.0,
+        low_ram=False,
+        output_path=Path("/tmp/panel.png"),
+        image_paths=[Path("/tmp/scene.png"), Path("/tmp/red.png"), Path("/tmp/bella.png")],
+    )
+    assert "mflux-generate-flux2-edit" in cmd_multi[0]
+    marker = cmd_multi.index("--image-paths")
+    assert cmd_multi[marker + 1 : marker + 4] == [
+        "/tmp/scene.png",
+        "/tmp/red.png",
+        "/tmp/bella.png",
+    ]
 
     # 3. Check that negative prompt is omitted for flux2-klein
     cmd_neg = build_mflux_command(

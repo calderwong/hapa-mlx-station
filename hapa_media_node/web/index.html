@@ -1214,8 +1214,8 @@
 
               <div class="row2">
                 <div class="field" id="field_image_file">
-                  <label for="image_file">Image File <span class="summaryRight" id="hint_image_file"></span></label>
-                  <input id="image_file" type="file" accept="image/*" />
+                  <label for="image_file">Ordered Image Reference Files <span class="summaryRight" id="hint_image_file"></span></label>
+                  <input id="image_file" type="file" accept="image/*" multiple />
                 </div>
                 <div class="field" id="field_masked_image_file">
                   <label for="masked_image_file">Masked Image File <span class="summaryRight" id="hint_masked_image_file"></span></label>
@@ -1892,13 +1892,17 @@
         const needsRedux = required.has('redux_images_base64') || optional.has('redux_images_base64');
 
         if (includeBase64) {
-          const imageFile = needsImage ? getFile('image_file') : null;
+          const imageFiles = needsImage ? getFiles('image_file') : [];
           const maskedFile = needsMask ? getFile('masked_image_file') : null;
           const depthFile = needsDepth ? getFile('depth_image_file') : null;
           const controlFile = needsCtrl ? getFile('controlnet_image_file') : null;
           const reduxFiles = needsRedux ? getFiles('redux_image_files') : [];
 
-          if (imageFile) payload.image_base64 = await fileToBase64(imageFile);
+          if (imageFiles.length === 1) payload.image_base64 = await fileToBase64(imageFiles[0]);
+          if (imageFiles.length > 1) {
+            payload.images_base64 = [];
+            for (const imageFile of imageFiles) payload.images_base64.push(await fileToBase64(imageFile));
+          }
           if (maskedFile) payload.masked_image_base64 = await fileToBase64(maskedFile);
           if (depthFile) payload.depth_image_base64 = await fileToBase64(depthFile);
           if (controlFile) payload.controlnet_image_base64 = await fileToBase64(controlFile);
@@ -1912,7 +1916,12 @@
 
         const assets = _state.assetInputs || {};
 
-        if (needsImage && !payload.image_base64 && assets.image_asset_id) {
+        if (
+          needsImage &&
+          !payload.image_base64 &&
+          (!payload.images_base64 || !payload.images_base64.length) &&
+          assets.image_asset_id
+        ) {
           payload.image_asset_id = String(assets.image_asset_id);
         }
         if (needsMask && !payload.masked_image_base64 && assets.masked_image_asset_id) {

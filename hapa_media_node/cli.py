@@ -245,7 +245,7 @@ def _redact_payload_for_log(payload: dict) -> dict:
     cleaned: dict = {}
     for k, v in payload.items():
         key = str(k)
-        if key.endswith("_base64") or key == "redux_images_base64":
+        if key.endswith("_base64") or key in {"images_base64", "redux_images_base64"}:
             continue
         cleaned[key] = v
     return cleaned
@@ -285,6 +285,8 @@ def _build_generation_payload_from_args(args: argparse.Namespace) -> dict:
 
     if args.image_file:
         payload["image_base64"] = _file_to_base64(args.image_file)
+    if args.image_files:
+        payload["images_base64"] = [_file_to_base64(path) for path in args.image_files]
     if args.masked_image_file:
         payload["masked_image_base64"] = _file_to_base64(args.masked_image_file)
     if args.depth_image_file:
@@ -657,6 +659,8 @@ def cmd_generate(args: argparse.Namespace) -> int:
 
     if args.image_file:
         payload["image_base64"] = _file_to_base64(args.image_file)
+    if args.image_files:
+        payload["images_base64"] = [_file_to_base64(path) for path in args.image_files]
     if args.masked_image_file:
         payload["masked_image_base64"] = _file_to_base64(args.masked_image_file)
     if args.depth_image_file:
@@ -1173,6 +1177,7 @@ def build_parser() -> argparse.ArgumentParser:
     bench.add_argument("--lora-paths", dest="lora_paths", nargs="+")
     bench.add_argument("--lora-scales", dest="lora_scales", type=float, nargs="+")
     bench.add_argument("--image-file", dest="image_file")
+    bench.add_argument("--image-files", dest="image_files", nargs="+")
     bench.add_argument("--masked-image-file", dest="masked_image_file")
     bench.add_argument("--depth-image-file", dest="depth_image_file")
     bench.add_argument("--controlnet-image-file", dest="controlnet_image_file")
@@ -1228,6 +1233,7 @@ def build_parser() -> argparse.ArgumentParser:
     gen.add_argument("--lora-paths", dest="lora_paths", nargs="+")
     gen.add_argument("--lora-scales", dest="lora_scales", type=float, nargs="+")
     gen.add_argument("--image-file", dest="image_file")
+    gen.add_argument("--image-files", dest="image_files", nargs="+")
     gen.add_argument("--masked-image-file", dest="masked_image_file")
     gen.add_argument("--depth-image-file", dest="depth_image_file")
     gen.add_argument("--controlnet-image-file", dest="controlnet_image_file")

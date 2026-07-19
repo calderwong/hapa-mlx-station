@@ -633,6 +633,12 @@ def _prefix_request_asset_ids(node_id: str, req: Any) -> Any:
             (f"{node_id}:{str(v).strip()}" if str(v).strip() else "") for v in redux
         ]
 
+    images = out.get("image_asset_ids")
+    if isinstance(images, list):
+        out["image_asset_ids"] = [
+            (f"{node_id}:{str(v).strip()}" if str(v).strip() else "") for v in images
+        ]
+
     return out
 
 
@@ -666,6 +672,9 @@ def _strip_composite_asset_ids(payload: dict[str, Any]) -> Optional[str]:
 
     if "redux_image_asset_ids" in payload and isinstance(payload.get("redux_image_asset_ids"), list):
         payload["redux_image_asset_ids"] = [_handle_one(v) for v in (payload.get("redux_image_asset_ids") or [])]
+
+    if "image_asset_ids" in payload and isinstance(payload.get("image_asset_ids"), list):
+        payload["image_asset_ids"] = [_handle_one(v) for v in (payload.get("image_asset_ids") or [])]
 
     # Specialized edit nodes use typed asset-reference objects instead of the
     # legacy flat img2img fields. Keep the hub's one-node custody invariant.

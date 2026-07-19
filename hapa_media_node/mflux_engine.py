@@ -108,6 +108,7 @@ def build_mflux_command(
     low_ram: bool,
     output_path: Path,
     image_path: Optional[Path] = None,
+    image_paths: Optional[list[Path]] = None,
     masked_image_path: Optional[Path] = None,
     depth_image_path: Optional[Path] = None,
     controlnet_image_path: Optional[Path] = None,
@@ -142,7 +143,11 @@ def build_mflux_command(
             "flux2-klein-base-4b",
             "flux2-klein-base-9b",
         }:
-            if model == "flux2-klein-9b-kv" and mode == "img2img":
+            if mode == "img2img" and model in {
+                "flux2-klein-4b",
+                "flux2-klein-9b",
+                "flux2-klein-9b-kv",
+            }:
                 tool = _resolve_mflux_tool(settings, "mflux-generate-flux2-edit")
             else:
                 tool = _resolve_mflux_tool(settings, "mflux-generate-flux2")
@@ -193,11 +198,16 @@ def build_mflux_command(
             cmd.append("--strict-caption-validation")
 
     if mode == "img2img":
-        if image_path is None:
+        ordered_image_paths = list(image_paths or ([] if image_path is None else [image_path]))
+        if not ordered_image_paths:
             raise ValueError("image_path is required for img2img")
         if "flux2-edit" in tool:
-            cmd.extend(["--image-paths", str(image_path)])
+            cmd.append("--image-paths")
+            cmd.extend(str(path) for path in ordered_image_paths)
         else:
+            if len(ordered_image_paths) != 1:
+                raise ValueError("multiple img2img references require a FLUX.2 Klein edit model")
+            image_path = ordered_image_paths[0]
             cmd.extend(["--image-path", str(image_path)])
             if image_strength is not None:
                 cmd.extend(["--image-strength", str(image_strength)])

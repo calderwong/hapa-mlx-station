@@ -156,6 +156,7 @@ Inputs:
 - Text prompts and optional negative prompts.
 - Optional base64 or asset-backed input images for image-to-image, fill, depth, ControlNet, Redux, and upscale workflows.
 - Optional model selection, base model path/name, LoRA paths/scales/style, guidance, quantization, seed, dimensions, and low-RAM flags.
+- Ordered one-to-four-image FLUX.2 Klein edit requests for stable setting + Avatar A + Avatar B composition.
 - Optional stored API keys/secrets for the keys node proxy surface.
 
 Outputs:
@@ -164,6 +165,8 @@ Outputs:
 - Image artifacts stored on disk and exposed by asset metadata/download endpoints.
 - Presets and queue state stored in SQLite.
 - Self-test and benchmark JSON output when requested by CLI flags.
+
+The measured [multi-character comic-panel workflow](docs/COMIC_PANEL_WORKFLOW.md) publishes `hapa_avatar_pair_comic_panel_quality_v1` through `/capabilities`. Agents use `images_base64` or `image_asset_ids`; the CLI uses `--image-files`; and the browser input accepts multiple ordered references. The quality default is FLUX.2 Klein 9B at 1152×768, four steps, guidance 1. FLUX.2 Klein 4B is the faster draft route. A Krea 2 landscape finishing pass is optional when a story needs tighter house-style normalization.
 
 ## Verification commands
 
