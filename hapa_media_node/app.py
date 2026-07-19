@@ -14,6 +14,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
+from .avatar_reference_selector import INTENT_REQUIREMENT_SCORES, select_avatar_reference
 from .auth import env_truthy, verify_request_token
 from .config import Settings, load_settings
 from .db import (
@@ -217,6 +218,14 @@ class PresetCreateRequest(BaseModel):
 
 class WorkerScaleRequest(BaseModel):
     max_workers: int = Field(ge=1)
+
+
+class AvatarReferenceSelectionRequest(BaseModel):
+    avatar: str
+    activity: str
+    shot_intent: str = "auto"
+    limit: int = Field(default=3, ge=1, le=10)
+    exclude_asset_ids: list[str] = Field(default_factory=list)
 
 
 def _require_auth(request: Request) -> None:
@@ -603,6 +612,11 @@ def create_app() -> FastAPI:
     @app.get("/capabilities", dependencies=[Depends(_require_auth)])
     def get_capabilities(request: Request):
         settings: Settings = request.app.state.settings
+        avatar_builder_root = str(os.environ.get("HAPA_AVATAR_BUILDER_ROOT") or "").strip()
+        avatar_store_available = bool(
+            avatar_builder_root
+            and (Path(avatar_builder_root).expanduser() / "data" / "avatar-store.json").is_file()
+        )
         return {
             "api_version": settings.api_version,
             "time": utc_now_iso(),
@@ -628,6 +642,7 @@ def create_app() -> FastAPI:
                         "txt2img",
                         "img2img",
                         "multi_reference_img2img",
+                        "avatar_media_kit_reference_selection",
                         "fill",
                         "depth",
                         "controlnet",
@@ -682,14 +697,38 @@ def create_app() -> FastAPI:
                         "minimum_references": 1,
                         "maximum_references": 4,
                     },
+                    "avatar_media_kit_reference_selection": {
+                        "available": avatar_store_available,
+                        "endpoint": "/v1/avatar-reference-selections",
+                        "shot_intents": ["auto", *INTENT_REQUIREMENT_SCORES.keys()],
+                        "ranking_inputs": [
+                            "media-kit section",
+                            "dimensions",
+                            "framing",
+                            "activity metadata",
+                            "OCR and document density",
+                            "detected actor and face count",
+                            "body-pose energy",
+                            "custody tier",
+                        ],
+                        "path_disclosure": False,
+                    },
                     "workflow_presets": [
                         {
-                            "id": "hapa_avatar_pair_comic_panel_quality_v1",
-                            "status": "provisional_measured_red_bella",
-                            "operation": "avatar_pair_action_in_setting",
+                            "id": "hapa_avatar_pair_comic_panel_quality_v2",
+                            "aliases": ["hapa_avatar_pair_comic_panel_quality_v1"],
+                            "status": "provisional_nine_panel_benchmark_passed",
+                            "operation": "combine_avatars_and_apply_comic_book_aesthetic",
                             "mode": "img2img",
                             "model": "flux2-klein-9b",
+                            "single_pass": True,
+                            "default_aesthetic": "premium_modern_superhero_comic",
                             "ordered_inputs": ["setting", "avatar_a", "avatar_b"],
+                            "reference_selection": {
+                                "owner": "hapa-avatar-builder-media-kit",
+                                "method": "activity-aware deterministic ranking",
+                                "endpoint": "/v1/avatar-reference-selections",
+                            },
                             "settings": {
                                 "width": 1152,
                                 "height": 768,
@@ -720,9 +759,33 @@ def create_app() -> FastAPI:
                             ],
                         }
                     ],
+                    "default_workflow": "hapa_avatar_pair_comic_panel_quality_v2",
                 }
             },
         }
+
+    @app.post("/v1/avatar-reference-selections", dependencies=[Depends(_require_auth)])
+    def post_avatar_reference_selection(body: AvatarReferenceSelectionRequest):
+        avatar_builder_root = str(os.environ.get("HAPA_AVATAR_BUILDER_ROOT") or "").strip()
+        if not avatar_builder_root:
+            raise HTTPException(status_code=503, detail="HAPA_AVATAR_BUILDER_ROOT is not configured")
+        fallback_raw = str(os.environ.get("HAPA_AVATAR_MEDIA_FALLBACK_ROOTS") or "").strip()
+        fallback_roots = [value for value in fallback_raw.split(os.pathsep) if value]
+        try:
+            selection = select_avatar_reference(
+                avatar_builder_root,
+                body.avatar,
+                body.activity,
+                shot_intent=body.shot_intent,
+                limit=body.limit,
+                exclude_asset_ids=body.exclude_asset_ids,
+                additional_media_roots=fallback_roots,
+            )
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except (FileNotFoundError, ValueError) as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        return selection.as_dict(include_paths=False)
 
     @app.post("/v1/images/generations", dependencies=[Depends(_require_auth)], status_code=202)
     def post_image_generation(body: ImageGenerationRequest, request: Request):

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import os
+import base64
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -37,7 +39,12 @@ class MultiReferenceImg2ImgTest(unittest.TestCase):
                     image_capability = capabilities.json()["modalities"]["image"]
                     self.assertIn("multi_reference_img2img", image_capability["features"])
                     workflow = image_capability["workflow_presets"][0]
-                    self.assertEqual(workflow["id"], "hapa_avatar_pair_comic_panel_quality_v1")
+                    self.assertEqual(workflow["id"], "hapa_avatar_pair_comic_panel_quality_v2")
+                    self.assertTrue(workflow["single_pass"])
+                    self.assertEqual(
+                        workflow["operation"],
+                        "combine_avatars_and_apply_comic_book_aesthetic",
+                    )
                     self.assertEqual(workflow["ordered_inputs"], ["setting", "avatar_a", "avatar_b"])
                     response = client.post(
                         "/v1/images/generations",
@@ -57,6 +64,60 @@ class MultiReferenceImg2ImgTest(unittest.TestCase):
                     request = task["request"]
                     self.assertEqual(len(request["image_paths"]), 3)
                     self.assertNotIn("images_base64", request)
+
+    def test_avatar_media_kit_selection_is_configured_and_does_not_disclose_paths(self) -> None:
+        with tempfile.TemporaryDirectory() as value:
+            root = Path(value)
+            avatar_root = root / "avatar-builder"
+            media = avatar_root / "data" / "media"
+            media.mkdir(parents=True)
+            image_path = media / "avatar.png"
+            image_path.write_bytes(base64.b64decode(DUMMY_PNG_BASE64))
+            store = {
+                "avatars": [
+                    {
+                        "id": "avatar-a",
+                        "primaryName": "Avatar A",
+                        "assets": [
+                            {
+                                "id": "avatar-a-full",
+                                "name": "full-body",
+                                "type": "image",
+                                "uri": "/media/avatar.png",
+                                "requirementId": "fullbody_backgroundless",
+                                "metadata": {
+                                    "width": 1024,
+                                    "height": 1536,
+                                    "storage": {"path": str(image_path)},
+                                },
+                            }
+                        ],
+                    }
+                ]
+            }
+            (avatar_root / "data" / "avatar-store.json").write_text(
+                json.dumps(store), encoding="utf-8"
+            )
+            environment = {
+                **self._environment(root),
+                "HAPA_AVATAR_BUILDER_ROOT": str(avatar_root),
+            }
+            with patch.dict(os.environ, environment, clear=False):
+                with TestClient(create_app()) as client:
+                    capabilities = client.get("/capabilities", headers=_headers()).json()
+                    selection_capability = capabilities["modalities"]["image"][
+                        "avatar_media_kit_reference_selection"
+                    ]
+                    self.assertTrue(selection_capability["available"])
+                    response = client.post(
+                        "/v1/avatar-reference-selections",
+                        headers=_headers(),
+                        json={"avatar": "Avatar A", "activity": "sprint", "limit": 1},
+                    )
+                    self.assertEqual(response.status_code, 200, response.text)
+                    selected = response.json()["selected"]
+                    self.assertEqual(selected["asset_id"], "avatar-a-full")
+                    self.assertNotIn("path", selected)
 
     def test_multi_reference_rejects_non_flux2_and_more_than_four(self) -> None:
         with tempfile.TemporaryDirectory() as value:
