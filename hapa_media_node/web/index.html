@@ -1127,6 +1127,7 @@
           <div class="title">MEDIA NODE <span class="accent">FORGE</span></div>
         </div>
         <div class="hudRight">
+          <a class="chip" id="h3Entry" href="/media/h3" hidden>H3 VIDEO + AUDIO</a>
           <div class="chip" id="chipHealth"><span class="dot" id="dotHealth"></span><span id="healthText">offline</span></div>
           <div class="chip" id="chipCaps"><span class="dot" id="dotCaps"></span><span id="capsText">capabilities unknown</span></div>
           <button id="connect" type="button">Connect</button>
@@ -1527,6 +1528,10 @@
     </div>
 
     <script>
+      fetch('/health').then(response => response.json()).then(health => {
+        const entry = document.getElementById('h3Entry');
+        if (health.media_h3 && health.media_h3.ui_url === '/media/h3') entry.hidden = false;
+      }).catch(() => {});
       const _state = {
         caps: null,
         health: null,

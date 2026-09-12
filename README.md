@@ -1,5 +1,7 @@
 # Hapa MLX Station
 
+MiniMax H3 video and native audio now have a shared [Hapa job contract, API, CLI, Media UI and artifact handoff](docs/h3/README.md). Use **H3 VIDEO + AUDIO** in Media Forge or `hapa media h3 doctor`. Read the H3 acceptance record for the current verification scope; backend readiness alone does not prove generation quality.
+
 <!-- HAPA_ECOSYSTEM_CONTEXT_START -->
 ## Hapa ecosystem context
 

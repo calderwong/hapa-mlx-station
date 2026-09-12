@@ -503,9 +503,10 @@ async def _lifespan(app: FastAPI):
     settings.artifacts_dir.mkdir(parents=True, exist_ok=True)
     init_db(settings.db_path)
 
-    requeued = mark_running_tasks_as_queued(settings.db_path)
-
     app.state.settings = settings
+
+    from .h3.service import H3Service
+    app.state.h3 = H3Service(settings)
 
     try:
         max_workers = int(os.environ.get("HAPA_MEDIA_NODE_MAX_WORKERS", "1"))
@@ -514,7 +515,6 @@ async def _lifespan(app: FastAPI):
     max_workers = max(1, max_workers)
 
     app.state.worker = TaskWorker(settings, max_workers=max_workers)
-    app.state.worker.start()
 
     try:
         settings.token_file.parent.mkdir(parents=True, exist_ok=True)
@@ -525,16 +525,24 @@ async def _lifespan(app: FastAPI):
             pass
     except Exception as e:
         print(f"[hapa-media-node] Warning: could not write token file: {settings.token_file} ({e})")
-    if requeued:
-        print(f"[hapa-media-node] Re-queued running tasks after restart: {requeued}")
-
-    yield
-
-    app.state.worker.stop()
+    try:
+        app.state.h3.start()
+        requeued = mark_running_tasks_as_queued(settings.db_path)
+        app.state.worker.start()
+        if requeued:
+            print(f"[hapa-media-node] Re-queued running tasks after restart: {requeued}")
+        yield
+    finally:
+        try:
+            app.state.h3.close()
+        finally:
+            app.state.worker.stop()
 
 
 def create_app() -> FastAPI:
     app = FastAPI(lifespan=_lifespan)
+    from .h3.api import install_routes
+    install_routes(app)
 
     index_path = Path(__file__).parent / "web" / "index.html"
 
@@ -550,6 +558,7 @@ def create_app() -> FastAPI:
             "service": settings.service_name,
             "api_version": settings.api_version,
             "time": utc_now_iso(),
+            "media_h3": {"ui_url": "/media/h3", "jobs_url": "/v1/media/h3/jobs"},
         }
 
     @app.get("/v1/system", dependencies=[Depends(_require_auth)])
@@ -622,6 +631,16 @@ def create_app() -> FastAPI:
             "time": utc_now_iso(),
             "service": settings.service_name,
             "modalities": {
+                "video": {
+                    "engines": list(request.app.state.h3.registry.backends),
+                    "models": ["MiniMax-H3"],
+                    "modes": ["text", "keyframes", "reference"],
+                    "contract_version": "hapa.media.h3.job.v1",
+                    "jobs_url": "/v1/media/h3/jobs",
+                    "doctor_url": "/v1/media/h3/doctor",
+                    "node_url": "/v1/media/h3/node",
+                    "ui_url": "/media/h3",
+                },
                 "image": {
                     "engines": ["mflux"],
                     "models": [

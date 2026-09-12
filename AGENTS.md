@@ -57,3 +57,11 @@ Runtime media checks require configured dependencies and tokens. Prefer self-tes
 - Never commit credentials, runtime databases, logs, generated media, build output, private payloads, or workstation-specific absolute paths.
 - Preserve the configured Git identity; never rewrite global identity. A commit does not authorize a push, merge, release, or deployment beyond explicit task authority.
 - If required verification fails, record the exact blocker and leave the repository reviewable instead of calling the work complete.
+
+## H3 media capability
+
+- `hapa_media_node/h3/contract.py` is the sole H3 job schema. Keep API, CLI, browser and graph clients on this service contract.
+- Backend-specific model selection and pipeline ports belong in `h3/backends.py`; the service resolves the registry and invokes the backend interface.
+- Follow `docs/h3/README.md`, `docs/h3/IMPLEMENTATION_RECORD.md` and `docs/h3/ACCEPTANCE.md`. Fixture results never establish real inference or model quality.
+- Run `python -m unittest discover -s tests -p test_h3.py` for H3 behavior; retain the station's existing checks at integration boundaries.
+- Models, runtime preparation receipts, databases, logs and generated media remain outside Git. No automatic cloud fallback or downloads during job execution.
