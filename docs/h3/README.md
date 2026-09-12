@@ -100,7 +100,7 @@ Every job retains its request, backend pipeline, bounded log, timestamps and art
 
 See [local operations](OPERATIONS.md) for the installed CLI, LaunchAgent, storage, recovery and update procedures. The source discovery record is `hapa-node.json`.
 
-Dependencies: station Python 3.11 environment with FastAPI/Pydantic 2/httpx/Pillow, FFmpeg/ffprobe, and the pinned Apple Silicon VPIPE build. Build source is upstream VPIPE commit `db8960d6cb4d0a4976c58101948e68fe5b3a71f7`:
+Dependencies: station Python 3.11 environment with FastAPI/Pydantic 2/httpx/Pillow, FFmpeg/ffprobe, and the pinned Apple Silicon VPIPE build. Build source starts at upstream VPIPE commit `db8960d6cb4d0a4976c58101948e68fe5b3a71f7`. Apply the [local empty-reference patch](UPSTREAM_PROVENANCE.md#local-empty-reference-patch--2026-09-12) before building; the unpatched revision fails image-only reference jobs and references whose video has no audio stream. Record the resulting local revision in `HAPA_H3_VPIPE_REVISION`.
 
 ```bash
 git submodule update --init extern/lmdb extern/pugixml extern/metal-cpp
@@ -121,4 +121,4 @@ python -m compileall -q hapa_media_node tests scripts/prepare_h3.py
 node --check hapa_media_node/h3/web/app.js
 ```
 
-Fixture tests prove contract/transport/process/artifact mechanics only. Live acceptance must additionally exercise actual FL2VA, keyframe and Ref2VA runs, exported playback, UI operation and downstream consumption. Do not interpret an executable or model-file readiness check as a successful H3 generation.
+Fixture tests prove contract/transport/process/artifact mechanics only. Live acceptance must additionally exercise actual FL2VA, keyframe and Ref2VA runs, exported playback, UI operation and downstream consumption. Do not interpret an executable or model-file readiness check as a successful H3 generation. For repeatable local timing and quality comparisons through the same job contract, use the [Avatar Builder benchmark method](BENCHMARK_METHOD.md) and [measured results](BENCHMARK_2026-09-12.md).

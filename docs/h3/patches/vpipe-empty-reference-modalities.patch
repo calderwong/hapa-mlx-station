@@ -1,0 +1,53 @@
+diff --git a/generative-models/minimax-h3/minimax-h3-reference-encoder.h b/generative-models/minimax-h3/minimax-h3-reference-encoder.h
+index 1166287..fab6f22 100644
+--- a/generative-models/minimax-h3/minimax-h3-reference-encoder.h
++++ b/generative-models/minimax-h3/minimax-h3-reference-encoder.h
+@@ -190,13 +190,17 @@ struct EncodedReferences {
+   // patch_w] f32, whitened, concatenated in reference order. This is
+   // the leading block of the denoise loop's video buffer.
+   std::vector<float> video_rows;
+-  int                video_row_elems = 0;
++  // Keep the released H3 feature width even for an absent modality.
++  // The stage emits an empty [0, width] beat; width 0 became [0, 1]
++  // and made generate-video reject image-only / silent-video requests.
++  // A present modality replaces these defaults from its VAE config.
++  int                video_row_elems = 96;
+ 
+   // The reference AUDIO rows: [rows, audio_latent_channels] f32,
+   // whitened, channel-major within a reference (the stereo pair is the
+   // outer axis) and concatenated in reference order.
+   std::vector<float> audio_rows;
+-  int                audio_row_elems = 0;
++  int                audio_row_elems = 32;
+ 
+   // The conditioning the DiT's text rows read: bf16 [n_tokens,
+   // text_dim], the presentation of the whole request. Empty when the
+diff --git a/tests/unit-tests/minimax-h3-refenc.cc b/tests/unit-tests/minimax-h3-refenc.cc
+index eda64d1..99e7e57 100644
+--- a/tests/unit-tests/minimax-h3-refenc.cc
++++ b/tests/unit-tests/minimax-h3-refenc.cc
+@@ -113,6 +113,24 @@ video_ref_()
+ 
+ }  // namespace
+ 
++TEST(minimax_h3_refenc, absent_modalities_keep_packed_feature_widths)
++{
++  // The encoder stage emits both beats, including an empty modality.
++  // These widths must satisfy generate-video's [n, 96] / [n, 32]
++  // boundary even when no reference contains an audio soundtrack.
++  h3::EncodedReferences encoded;
++  h3::ReferencePlan plan;
++  plan.target_frames = 56;
++  h3::ReferenceEncoders models;  // no GPU models: exercise the real traversal
++  std::string error;
++  ASSERT_TRUE(h3::encode_references({image_ref_()}, "a prompt", plan,
++                                    models, &encoded, &error));
++  EXPECT_TRUE(encoded.video_rows.empty());
++  EXPECT_TRUE(encoded.audio_rows.empty());
++  EXPECT_TRUE(encoded.video_row_elems == 24 * 2 * 2);
++  EXPECT_TRUE(encoded.audio_row_elems == 32);
++}
++
+ TEST(minimax_h3_refenc, condition_frames_match_the_reference)
+ {
+   int checked = 0;

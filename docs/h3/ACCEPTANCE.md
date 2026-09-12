@@ -57,3 +57,7 @@ The corrected global CLI run `cc351fba-1abd-4bf1-8bd7-e4a3fb30b222` succeeded in
 
 
 The installed source passed the full 37-test station suite (7.552 seconds). After the sink correction, the 22-test H3 suite passed (7.465 seconds); installed-generation evidence directly covers the corrected path. Syntax/compile/whitespace checks passed. Node Space discovers the new flow, its narration matches the wiki, all source-manifest doc pointers resolve, and local node-registry routes match the source manifest.
+
+## Subsequent Avatar Builder benchmark
+
+The [Avatar Builder benchmark](BENCHMARK_2026-09-12.md) extends these installation checks with controlled first/last, image-reference, silent-video-reference, step-count, resolution and duration comparisons. It retains the original measurements above at their original backend revision. The later pass also records an image-only-reference failure, a minimal upstream empty-modality correction, its native regression tests and successful live reference results. See that record for measured quality observations and scope limits.
