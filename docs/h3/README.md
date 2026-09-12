@@ -1,6 +1,6 @@
 # Hapa H3 Media Node
 
-Status: implementation under verification. Real model generation evidence is recorded separately in ACCEPTANCE.md.
+Status: verified local prototype on Apple M3 Ultra. Exact tested modes, sizes, timings and limitations are recorded in [ACCEPTANCE.md](ACCEPTANCE.md).
 
 H3 is a capability of Hapa MLX Station: one Pydantic job contract feeds the media service, HTTP API, shell CLI, browser editor and graph descriptor. Hapa owns job admission, persistence, provenance and artifacts. [VPIPE by tgo-app-dev](https://github.com/tgo-app-dev/vpipe) owns model execution. [MiniMax H3](https://github.com/MiniMax-AI/MiniMax-H3) owns the model; the [Comfy-Org checkpoint repack](https://huggingface.co/Comfy-Org/MiniMax-H3) supplies the weights. These remain independently attributed upstream projects.
 
@@ -19,6 +19,7 @@ hapa media h3 log JOB_UUID
 hapa media h3 cancel JOB_UUID
 hapa media h3 reuse JOB_UUID
 hapa media h3 handoff JOB_UUID
+hapa media h3 export JOB_UUID --output ~/Movies/hapa-test.mp4
 ```
 
 JSON goes to stdout; progress goes to stderr. Failed/interrupted/cancelled jobs and unready doctor reports exit nonzero. `generate` waits by default; `--async` only submits. Exports verify SHA-256 and refuse overwrite unless `--force` is explicit. Without `--output`, the completed video remains in the station artifact store. `--seed` reproduces parameter selection; exact bitwise output is not promised across hardware/runtime changes. A client wait timeout leaves the job running and returns its ID. Ctrl+C requests cancellation of an acknowledged job.
@@ -87,6 +88,8 @@ Successful outputs are real station assets, also available through `/v1/assets/{
 
 ## Queue, recovery and resource policy
 
+For a concrete downstream run, `examples/h3_to_hapa_video.py --job-id JOB_UUID --hapa-video-root HAPA_VIDEO_ROOT --output FRESH_RECEIVER_DIRECTORY` consumes the artifact through Hapa Video's existing command spine. It uses that node's deterministic FFmpeg assembly backend, records source provenance in an isolated receiver store, and verifies the resulting video. This is a real assembly handoff, separate from H3 inference and optional Mugen/AutoMV engines. No receiver service or external publication is started.
+
 The H3 queue uses SQLite WAL with atomic acceptance/claims and append-only lifecycle events. One worker runs at a time; at most 32 unfinished jobs are admitted. An OS lock prevents two workers owning the same store. The VPIPE child inherits that lease, so an abrupt parent death cannot immediately admit a duplicate worker while the child still holds it. Normal shutdown cancels the active child, observes termination and closes the lock. If the process is hard-killed, inspect the existing child before restarting; stale running jobs are marked interrupted, never automatically replayed.
 
 VPIPE receives an explicit argv and environment, no shell, no inherited Python/Node/plugin hooks, eight executor workers, one generated pipeline, a four-hour timeout, and bounded TERM/KILL cleanup. Its memory-cap setting is 256 GiB and wired-pool setting 192 GiB. These are VPIPE weight-management controls, not a hard OS allocation ceiling. Other ML applications still consume memory; close or coordinate heavy concurrent workloads. There is no remote backend fallback or automatic model download during generation. h3.c and MLX are extension points, not advertised as installed backends.
@@ -94,6 +97,8 @@ VPIPE receives an explicit argv and environment, no shell, no inherited Python/N
 Every job retains its request, backend pipeline, bounded log, timestamps and artifact manifest in `data/h3/<job-id>/`. Inputs/outputs use the station artifact directory. Admission requires 10 GiB free. Operators own retention; this node never silently deletes their media.
 
 ## Installation and operations
+
+See [local operations](OPERATIONS.md) for the installed CLI, LaunchAgent, storage, recovery and update procedures. The source discovery record is `hapa-node.json`.
 
 Dependencies: station Python 3.11 environment with FastAPI/Pydantic 2/httpx/Pillow, FFmpeg/ffprobe, and the pinned Apple Silicon VPIPE build. Build source is upstream VPIPE commit `db8960d6cb4d0a4976c58101948e68fe5b3a71f7`:
 
@@ -103,7 +108,7 @@ cmake -S . -B build -DVPIPE_BUILD_PYTHON=OFF -DCMAKE_BUILD_TYPE=Release
 cmake --build build --target vpipe-cli --parallel 6
 ```
 
-Preparation uses `scripts/prepare_h3.py --workspace WORKSPACE --binary /absolute/path/to/vpipe`. It pins model and tokenizer revisions, downloads the two partitions with shared components, verifies published SHA-256 digests, and writes `hapa-models.json` only after verification. It requires the missing checkpoint bytes plus a 30 GiB reserve. Weights, LMDB, media, tokens and logs stay outside Git. Do not run multiple preparers in one workspace. Restarting preparation may reuse completed files; checksum verification remains mandatory.
+Preparation uses `scripts/prepare_h3.py --workspace WORKSPACE --binary /absolute/path/to/vpipe`. Its defaults pin the model to `a98869194787969724c7425d95d0ed73ce9202af` and tokenizer to `42ed227ee7df40d41602854ae760620d6eb651fe`; changing them requires an explicit commit hash and fresh acceptance. It downloads the two partitions with shared components, verifies published SHA-256 digests, and writes `hapa-models.json` only after verification. It requires the missing checkpoint bytes plus a 30 GiB reserve. Weights, LMDB, media, tokens and logs stay outside Git. Do not run multiple preparers in one workspace. Restarting preparation may reuse completed files; checksum verification remains mandatory.
 
 Configure `HAPA_H3_VPIPE_WORKSPACE`, `HAPA_H3_VPIPE_BIN`, and `HAPA_H3_VPIPE_REVISION`. Existing `HAPA_MEDIA_NODE_STORAGE_DIR`, `HAPA_MEDIA_NODE_DB_PATH`, `HAPA_MEDIA_NODE_ARTIFACTS_DIR` and `HAPA_MEDIA_NODE_TOKEN_FILE` retain station ownership. The CLI uses `HAPA_H3_URL` or its leading `--base-url` option for alternate ports. `hapa media h3 serve --port 8723` runs the full media station with H3 routes. No broader network binding is offered by this command.
 

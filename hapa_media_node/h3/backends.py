@@ -56,28 +56,38 @@ class VpipeBackend:
             models = json.loads(receipt.read_text())
         except (OSError, ValueError):
             models = {}
+        if not isinstance(models, dict):
+            models = {}
         problems = []
         if not self.binary.is_file() or not os.access(self.binary, os.X_OK):
             problems.append("VPIPE executable missing; run the documented backend build")
         ready = {}
         for mode, key in (("fl2va", "Comfy-Org/MiniMax-H3-FL2VA"), ("ref2va", "Comfy-Org/MiniMax-H3-Ref2VA")):
             record = models.get(mode, {})
-            files = record.get("files", [])
-            ready[mode] = bool(record.get("verified") and files and all(
-                (self.workspace / f["path"]).is_file() and (self.workspace / f["path"]).stat().st_size == f["size"]
-                for f in files))
+            try:
+                files = record.get("files", [])
+                ready[mode] = bool(record.get("verified") and files and all(
+                    (self.workspace / f["path"]).is_file() and (self.workspace / f["path"]).stat().st_size == f["size"]
+                    for f in files))
+            except (OSError, KeyError, TypeError, AttributeError):
+                ready[mode] = False
             if not ready[mode]:
                 problems.append(f"{mode} model preparation/verification is incomplete")
+        disk_root = self.workspace
+        while not disk_root.exists():
+            disk_root = disk_root.parent
         return {"ok": not problems, "backend": self.name, "revision": self.revision,
                 "binary": str(self.binary), "workspace": str(self.workspace), "models": ready,
-                "problems": problems, "free_disk_bytes": shutil.disk_usage(self.workspace.parent).free}
+                "problems": problems, "free_disk_bytes": shutil.disk_usage(disk_root).free}
 
     def describe(self, job: H3Job):
         partition = "ref2va" if job.mode == "reference" else "fl2va"
         model = "Comfy-Org/MiniMax-H3-Ref2VA" if partition == "ref2va" else "Comfy-Org/MiniMax-H3-FL2VA"
         try:
             receipt = json.loads((self.workspace / "hapa-models.json").read_text()).get(partition, {})
-        except (OSError, ValueError):
+        except (OSError, ValueError, AttributeError):
+            receipt = {}
+        if not isinstance(receipt, dict):
             receipt = {}
         return {"backend": self.name, "backend_revision": self.revision, "model": model, "evidence_kind": "model-inference",
                 "model_revision": receipt.get("source_revision"), "partition": partition,
@@ -132,7 +142,7 @@ class VpipeBackend:
         if job.audio:
             add("decode-audio", "audio-vae-decode", {}, [port("generate", 1), port("model")])
         add("save", "save-video", {"output_url": str(context.output), "enable_video": True,
-            "enable_audio": job.audio}, [port("encode-video"), port("decode-audio") if job.audio else port()])
+            "enable_audio": job.audio}, [port("encode-video")] + ([port("decode-audio")] if job.audio else []))
         return {"id": "hapa-h3-" + context.directory.name, "stages": stages, "subpipelines": []}
 
     def generate(self, job: H3Job, context: GenerationContext):
@@ -148,5 +158,5 @@ class VpipeBackend:
 
 def default_registry() -> BackendRegistry:
     workspace = Path(os.environ.get("HAPA_H3_VPIPE_WORKSPACE", "~/.hapa/media/h3/vpipe")).expanduser().resolve()
-    binary = Path(os.environ.get("HAPA_H3_VPIPE_BIN", "~/.hapa/media/h3/backend/vpipe")).expanduser().resolve()
+    binary = Path(os.environ.get("HAPA_H3_VPIPE_BIN", "~/.hapa/media/h3/backend/bin/vpipe")).expanduser().resolve()
     return BackendRegistry([VpipeBackend(workspace, binary, os.environ.get("HAPA_H3_VPIPE_REVISION", "unknown"))])

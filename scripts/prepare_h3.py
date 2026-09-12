@@ -7,6 +7,7 @@ import fcntl
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import signal
@@ -30,7 +31,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--workspace", type=Path, required=True)
     parser.add_argument("--binary", type=Path, required=True)
+    parser.add_argument("--model-revision", default="a98869194787969724c7425d95d0ed73ce9202af")
+    parser.add_argument("--tokenizer-revision", default="42ed227ee7df40d41602854ae760620d6eb651fe")
     args = parser.parse_args()
+    if not all(re.fullmatch(r"[0-9a-f]{40}", value) for value in (args.model_revision, args.tokenizer_revision)):
+        raise ValueError("Preparation revisions must be exact 40-character commit hashes")
     root = args.workspace.expanduser().resolve()
     root.mkdir(parents=True, exist_ok=True)
     with (root / "prepare.lock").open("a+") as lock:
@@ -38,7 +43,7 @@ def main():
         cancel = threading.Event()
         signal.signal(signal.SIGTERM, lambda *_: cancel.set())
         signal.signal(signal.SIGINT, lambda *_: cancel.set())
-        info = json.loads(read_url("https://huggingface.co/api/models/Comfy-Org/MiniMax-H3?blobs=true"))
+        info = json.loads(read_url(f"https://huggingface.co/api/models/Comfy-Org/MiniMax-H3/revision/{args.model_revision}?blobs=true"))
         revision = info["sha"]
         files = {f["rfilename"]: f for f in info["siblings"]}
         wanted = SHARED + [f"diffusion_models/minimax_h3_{mode}_bf16.safetensors" for mode in ("fl2va", "ref2va")]
@@ -47,7 +52,7 @@ def main():
         if shutil.disk_usage(root).free < remaining + 30 * 1024**3:
             raise RuntimeError(f"Need {remaining + 30 * 1024**3:,} free bytes, including 30 GiB reserve")
         (root / "source-manifest.json").write_text(json.dumps(info, indent=2))
-        tokenizer_info = json.loads(read_url("https://huggingface.co/api/models/MiniMaxAI/MiniMax-H3"))
+        tokenizer_info = json.loads(read_url(f"https://huggingface.co/api/models/MiniMaxAI/MiniMax-H3/revision/{args.tokenizer_revision}"))
         tokenizer_revision = tokenizer_info["sha"]
         tokenizer_root = model_root / "tokenizer"
         tokenizer_root.mkdir(parents=True, exist_ok=True)

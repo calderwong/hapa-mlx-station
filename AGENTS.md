@@ -65,3 +65,4 @@ Runtime media checks require configured dependencies and tokens. Prefer self-tes
 - Follow `docs/h3/README.md`, `docs/h3/IMPLEMENTATION_RECORD.md` and `docs/h3/ACCEPTANCE.md`. Fixture results never establish real inference or model quality.
 - Run `python -m unittest discover -s tests -p test_h3.py` for H3 behavior; retain the station's existing checks at integration boundaries.
 - Models, runtime preparation receipts, databases, logs and generated media remain outside Git. No automatic cloud fallback or downloads during job execution.
+- Append implementation and design evidence to the existing `hapa-app-hapa-mlx-station` Overwatch project. Design findings use `hapa-app-hapa-design-system`; preserve append-only event history. Local runtime operations are documented in `docs/h3/OPERATIONS.md`.

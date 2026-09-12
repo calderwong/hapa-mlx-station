@@ -35,6 +35,20 @@ def settings(root):
 
 
 class ContractTests(unittest.TestCase):
+    def test_doctor_reports_missing_or_damaged_installation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / 'not-created' / 'vpipe'
+            backend = VpipeBackend(root, root/'missing')
+            report = backend.doctor()
+            self.assertFalse(report['ok'])
+            self.assertEqual(report['models'], {'fl2va': False, 'ref2va': False})
+            self.assertGreater(report['free_disk_bytes'], 0)
+            root.mkdir(parents=True)
+            for receipt in ('[]', '{"fl2va":null}', '{"fl2va":{"verified":true,"files":[{}]}}'):
+                (root/'hapa-models.json').write_text(receipt)
+                self.assertFalse(backend.doctor()['ok'])
+                self.assertIsNone(backend.describe(H3Job(prompt='walk'))['model_revision'])
+
     def test_defaults_and_resolution(self):
         job = H3Job(prompt="walk").resolved(42)
         self.assertEqual((job.width, job.height, job.frames, job.steps, job.seed), (960, 544, 124, 8, 42))
@@ -56,12 +70,14 @@ class ContractTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             context = GenerationContext(root, root/'output.mp4', {asset['asset_id']:root/'start.png',video['asset_id']:root/'motion.mp4'},threading.Event(),lambda _:None,lambda _:None)
-            for extra in ({}, {"first_frame":asset,"last_frame":asset}, {"last_frame":asset}, {"references":[asset,video]}):
+            for extra in ({}, {"audio":False}, {"first_frame":asset,"last_frame":asset}, {"last_frame":asset}, {"references":[asset,video]}):
                 job=H3Job(prompt='$(touch /tmp/never) `uname` "literal"',**extra).resolved(5)
                 graph=backend.pipeline(job,context)
                 stages={s['id']:s for s in graph['stages']}
                 self.assertEqual(stages['prompt']['config']['text'],job.prompt)
                 self.assertEqual(len(stages['generate']['iports']),10)
+                self.assertEqual(len(stages['save']['iports']),2 if job.audio else 1)
+                self.assertEqual('decode-audio' in stages,job.audio)
                 if job.mode=='reference':
                     self.assertEqual(stages['generate']['iports'][7],{'src':'conditioning','oport':1})
                     self.assertEqual(stages['conditioning']['config']['frames'],job.frames)
@@ -87,6 +103,12 @@ class ServiceTests(unittest.TestCase):
 
     def submit(self, **kwargs):
         return self.service.submit(H3Job(prompt='fixture',backend='fixture',preset='draft',**kwargs))
+
+    def test_doctor_requires_live_worker(self):
+        self.assertTrue(self.service.doctor()['worker_ready'])
+        self.service.close()
+        self.assertFalse(self.service.doctor()['worker_ready'])
+        self.assertFalse(self.service.doctor()['ok'])
 
     def wait(self,ident):
         end=time.monotonic()+20

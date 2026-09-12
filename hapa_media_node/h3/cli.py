@@ -58,6 +58,10 @@ def build_parser():
     for command in ("status", "cancel", "log", "handoff"):
         item = commands.add_parser(command)
         item.add_argument("job_id", type=uuid.UUID)
+    export = commands.add_parser("export")
+    export.add_argument("job_id", type=uuid.UUID)
+    export.add_argument("--output", type=Path, required=True)
+    export.add_argument("--force", action="store_true")
     reuse = commands.add_parser("reuse")
     reuse.add_argument("job_id", type=uuid.UUID)
     reuse.add_argument("--idempotency-key", default=None)
@@ -171,13 +175,21 @@ def main(argv=None):
             os.environ["HAPA_MEDIA_NODE_PORT"] = str(args.port)
             from ..app import create_app
             import uvicorn
-            uvicorn.run(create_app(), host="127.0.0.1", port=args.port, workers=1, timeout_graceful_shutdown=45)
+            uvicorn.run(create_app(), host="127.0.0.1", port=args.port, workers=1,
+                        timeout_graceful_shutdown=45, access_log=False)
             return 0
         client = Client(args.base_url)
         if args.command in {"doctor", "schema", "node", "jobs"}:
             result = client.request("GET", "/" + args.command).json()
         elif args.command == "import":
             result = client.upload(args.path, args.kind)
+        elif args.command == "export":
+            job = client.request("GET", "/jobs/" + str(args.job_id)).json()
+            if job["status"] != "succeeded" or not job.get("artifact"):
+                raise ValueError("Only a successful artifact can be exported")
+            result = {"ok": True, "job_id": str(args.job_id), "artifact_id": job["artifact"]["asset_id"],
+                      "sha256": job["artifact"]["sha256"],
+                      "output": client.export(job["artifact"], args.output, args.force)}
         elif args.command in {"status", "cancel", "log", "handoff"}:
             route = "/jobs/" + str(args.job_id) + ("/" + args.command if args.command != "status" else "")
             response = client.request("POST" if args.command == "cancel" else "GET", route)

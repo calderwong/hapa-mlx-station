@@ -1,6 +1,6 @@
 const $ = id => document.getElementById(id);
 const base = '/v1/media/h3';
-const state = {csrf: null, bootstrap: null, presets: {}, selected: null, job: null, inputs: {first_frame: null, last_frame: null, references: []}, parent: null, busy: false, handoff: null};
+const state = {csrf: null, bootstrap: null, presets: {}, selected: null, job: null, inputs: {first_frame: null, last_frame: null, references: []}, parent: null, busy: false, handoff: null, lastHealth: 0, queueSignature: null};
 const terminal = new Set(['succeeded', 'failed', 'cancelled', 'interrupted']);
 function notice(text, error = false) {$('notice').textContent = text; $('notice').dataset.error = String(error);}
 async function bootstrap() {
@@ -28,7 +28,9 @@ function changeMode() {$('keyframe-inputs').hidden = mode() !== 'keyframes'; $('
 function presetInfo() {
   const p = state.presets[$('preset').value]; if (!p) return;
   for (const name of ['width','height','frames','steps']) $(name).placeholder = p[name];
-  $('preset-info').textContent = `${p.width} × ${p.height} · ${p.frames} frames · ${(p.frames / 24).toFixed(2)} seconds · ${p.steps} steps. Presets are starting settings; model performance is measured per job.`;
+  const effective = Object.fromEntries(['width','height','frames','steps'].map(name => [name, $(name).value === '' ? p[name] : Number($(name).value)]));
+  const custom = Object.keys(effective).some(name => effective[name] !== p[name]);
+  $('preset-info').textContent = `${effective.width} × ${effective.height} · ${effective.frames} frames · ${(effective.frames / 24).toFixed(2)} seconds · ${effective.steps} steps.${custom ? ' Custom overrides are active.' : ''} Presets are starting settings; model performance is measured per job.`;
 }
 function showInputs() {
   const inputs = [state.inputs.first_frame, state.inputs.last_frame, ...state.inputs.references].filter(Boolean);
@@ -77,15 +79,20 @@ async function submit(validate) {
   });
 }
 async function refresh() {
+  if (Date.now() - state.lastHealth > 30000) await health();
   const list = await api('/jobs');
   $('queue-count').textContent = `${list.total} jobs · showing ${list.jobs.length} most recent · 1 generation at a time`;
-  $('jobs').replaceChildren();
-  if (!list.jobs.length) {$('jobs').textContent = 'No generations yet. Compose your first clip.';}
-  for (const job of list.jobs) {
+  const signature = JSON.stringify([state.selected, list.jobs.map(job => [job.job_id,job.status,job.stage])]);
+  if (signature !== state.queueSignature) {
+    state.queueSignature = signature;
+    $('jobs').replaceChildren();
+    if (!list.jobs.length) {$('jobs').textContent = 'No generations yet. Compose your first clip.';}
+    for (const job of list.jobs) {
     const button = document.createElement('button'); button.className = 'job'; button.setAttribute('aria-pressed', String(state.selected === job.job_id));
     const title = document.createElement('strong'); title.textContent = job.request.prompt;
     const detail = document.createElement('span'); detail.textContent = `${job.status} / ${job.stage} · ${job.request.width}×${job.request.height}`;
     button.append(title,detail); button.onclick = () => guarded(async () => {state.selected = job.job_id; await refresh(); $('inspector').scrollIntoView({block:'nearest'});}); $('jobs').append(button);
+    }
   }
   if (state.selected) await renderJob(await api('/jobs/' + state.selected));
 }
@@ -114,7 +121,12 @@ async function renderJob(job) {
 }
 async function health() {
   const doctor = await api('/doctor'); $('health').textContent = doctor.ok ? 'Backend ready · local' : 'Setup incomplete · inspect Doctor';
-  $('backend').replaceChildren(...doctor.backends.map(b => {const option = document.createElement('option'); option.value=b.backend; option.textContent=b.backend.toUpperCase(); return option;}));
+  const selectedBackend = $('backend').value;
+  if (JSON.stringify([...$('backend').options].map(option => option.value)) !== JSON.stringify(doctor.backends.map(b => b.backend))) {
+    $('backend').replaceChildren(...doctor.backends.map(b => {const option = document.createElement('option'); option.value=b.backend; option.textContent=b.backend.toUpperCase(); return option;}));
+    if (doctor.backends.some(b => b.backend === selectedBackend)) $('backend').value = selectedBackend;
+  }
+  state.lastHealth = Date.now();
   return doctor;
 }
 function dialog(title,content) {$('dialog-title').textContent=title; $('docs-content').textContent=typeof content==='string'?content:JSON.stringify(content,null,2); $('docs').showModal();}
@@ -125,6 +137,7 @@ $('doctor').onclick = () => guarded(async () => {notice('Checking backend…'); 
 $('docs-button').onclick = () => guarded(async () => {notice('Loading documentation…'); dialog('H3 documentation',await api('/docs')); notice('Documentation ready.');});
 $('close-dialog').onclick = () => $('docs').close();
 $('preset').onchange = presetInfo;
+for (const name of ['width','height','frames','steps']) $(name).oninput = presetInfo;
 document.querySelectorAll('input[name=mode]').forEach(input => input.onchange=changeMode);
 $('clear-inputs').onclick = () => {state.inputs={first_frame:null,last_frame:null,references:[]}; document.querySelectorAll('input[type=file]').forEach(input=>input.value=''); showInputs();};
 $('cancel').onclick = () => guarded(async () => {notice('Cancelling job and stopping its backend…'); await api('/jobs/' + state.selected + '/cancel',{method:'POST'}); await refresh(); notice('Cancellation requested. Final status appears after cleanup.');});

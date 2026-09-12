@@ -117,8 +117,10 @@ class H3Service:
     def doctor(self):
         backends = [b.doctor() for b in self.registry.backends.values()]
         tools = {k: shutil.which(k) for k in ("ffmpeg", "ffprobe")}
-        return {"ok": all(b["ok"] for b in backends) and all(tools.values()), "contract_version": CONTRACT,
+        worker_ready = bool(self.worker and self.worker.is_alive() and not self.stop_event.is_set())
+        return {"ok": worker_ready and all(b["ok"] for b in backends) and all(tools.values()), "contract_version": CONTRACT,
                 "backends": backends, "tools": tools, "queue_concurrency": 1,
+                "worker_ready": worker_ready,
                 "storage_free_bytes": shutil.disk_usage(self.root).free,
                 "presets": PRESETS, "generation_verified": self._has_real_generation()}
 
@@ -322,9 +324,9 @@ class H3Service:
                 continue
             ident = record["job_id"]
             directory = self.root / ident
-            directory.mkdir(mode=0o700, exist_ok=True)
             output = directory / "output.partial.mp4"
             try:
+                directory.mkdir(mode=0o700, exist_ok=True)
                 job = H3Job.model_validate(record["request"])
                 backend = self.registry.resolve(job.backend)
                 if backend.describe(job) != record["execution"]:

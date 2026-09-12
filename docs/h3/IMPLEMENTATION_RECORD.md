@@ -1,6 +1,6 @@
 # H3 implementation record
 
-Status: implementation in progress; no real generation claim yet.
+Status: installed and locally verified. All three H3 modes, a relocated video-only CLI generation, and Hapa Video assembly evidence are recorded in ACCEPTANCE.md.
 
 Reviewed the live Hapa Protocol Standards, Process Boundary Safety, station AGENTS/README, and NeonBlade design sources on 2026-09-12. The owning repository is hapa-mlx-station. Work is isolated in a local clone before installation. Existing image behavior is retained; H3 uses a separate durable queue and the station artifact store.
 
@@ -19,3 +19,19 @@ The legacy port-allocation harness creates eight spawn-context Python workers an
 The H3 fixture HTTP process used one service worker and serial FFmpeg/ffprobe children. It was stopped after CLI/browser/graph proof and observed exiting. Fixture media is excluded from source and never reported as model inference. The new worker test found a repeated-close error; cleanup now releases and clears the lease handle. A shutdown claim guard prevents clearing a cancellation signal after shutdown starts. Full-station startup arranges cleanup before either worker starts.
 
 Model preparation uses four VPIPE executor threads plus its native bounded eight concurrent download ranges. It runs one partition at a time and shares the encoder/VAEs. No inference is launched by model preparation.
+
+
+## Final integration boundary review
+
+The acceptance helper is one HTTP client, with serial bounded FFmpeg frame-extraction children. It never spawns another orchestrator or automatically retries inference. Its original last-frame seek produced no file; the child exited, the successful artifact stayed intact, and an explicit resume checked the request and output hash before proceeding by frame index.
+
+The Hapa Video consumer uses the existing node's command spine in an isolated receiver store. It invokes exactly one synchronous worker claim, no daemon thread. Its selected deterministic backend performs serial FFprobe (20-second bound) and FFmpeg (120-second bound) operations, and the Hapa wrapper independently verifies the resulting MP4. No Mugen binary, remote drama endpoint or Card mint is enabled. All receiver processes exited.
+
+Installation moves the prepared models on the same filesystem, copies the reviewed executable/library, creates the CLI wrapper and a per-user LaunchAgent, then verifies the installed loader and a fresh generation. Launchd owns one service process; the service owns its worker and backend process groups. The bootstrap is performed only after the temporary service and model preparer have exited. No unrelated service is terminated.
+
+Node Space registration is a static flow sidecar plus source/wiki links. The existing local discovery smoke commands read files and probe services, without starting desktop processes. Board design evidence is append-only. The original front-door edits to AGENTS, Protocol Standards and Node Map remain outside this task's commits.
+
+
+The final installed no-audio smoke exposed a native `save-video` configuration mismatch (one enabled stream requires one input port). VPIPE warned and skipped that sink, then returned zero. Hapa failed the job because no MP4 existed. After observing the child exit, the adapter was corrected, its port contract regression passed, the idle service was restarted, and one new idempotent smoke succeeded. The failed record remains inspectable. This validates why process exit alone cannot establish artifact success.
+
+The final UI refinement preserves unchanged queue buttons across polling and refreshes backend readiness periodically without resetting backend selection. Reused custom geometry/steps are reflected in the visible settings readout rather than displaying only the preset defaults. The service and source manifests remain scoped to local prototype evidence.
