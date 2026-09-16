@@ -639,6 +639,35 @@ def approve_motion_hold(manifest_path: Path, job_id: str) -> dict[str, Any]:
         return manifest
 
 
+def retry_failed_jobs(manifest_path: Path, error_contains: str = "") -> dict[str, Any]:
+    manifest_path = manifest_path.expanduser().resolve()
+    with exclusive_lock(manifest_path.parent.parent / ".local-h3-worker.lock"):
+        manifest = read_json(manifest_path)
+        if manifest.get("schemaVersion") != SCHEMA:
+            raise ValueError("Unsupported Builder H3 queue schema")
+        retried = 0
+        retried_at = card_loops.iso_now()
+        for job in manifest.get("jobs", []):
+            error = text(job.get("error"))
+            if job.get("status") != "failed" or (error_contains and error_contains not in error):
+                continue
+            job.setdefault("retryHistory", []).append({
+                "at": retried_at,
+                "attemptCount": int(job.get("attemptCount") or 0),
+                "error": error,
+            })
+            job["status"] = "queued"
+            job["error"] = ""
+            job.pop("finishedAt", None)
+            retried += 1
+        refresh_state(manifest)
+        atomic_write_json(manifest_path, manifest)
+        append_event(manifest_path, manifest, "queue.failed-retried", details={
+            "retried": retried, "errorContains": error_contains,
+        })
+        return manifest
+
+
 def public_status(manifest: dict[str, Any], manifest_path: Path) -> dict[str, Any]:
     counts = queue_counts(manifest)
     return {
@@ -707,6 +736,9 @@ def parser() -> argparse.ArgumentParser:
     approve = commands.add_parser("approve-motion", help="Explicitly attach one technically valid low-motion candidate")
     approve.add_argument("manifest", type=Path)
     approve.add_argument("--job-id", required=True)
+    retry = commands.add_parser("retry-failed", help="Return failed jobs to queued state with audit history")
+    retry.add_argument("manifest", type=Path)
+    retry.add_argument("--error-contains", default="")
     return result
 
 
@@ -771,9 +803,12 @@ def main() -> int:
                         if not remaining:
                             break
                 value = {"ok": True, "queues": worked, "queueCount": len(worked)}
-        else:
+        elif args.command == "approve-motion":
             path = args.manifest.expanduser().resolve()
             value = public_status(approve_motion_hold(path, args.job_id), path)
+        else:
+            path = args.manifest.expanduser().resolve()
+            value = public_status(retry_failed_jobs(path, args.error_contains), path)
         print(json.dumps(value, indent=2, ensure_ascii=False))
         return 0
     except KeyboardInterrupt:

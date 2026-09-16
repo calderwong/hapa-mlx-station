@@ -133,6 +133,27 @@ class H3BuilderLoopQueueTests(unittest.TestCase):
             self.assertTrue(job["outputSha256"].startswith("sha256:"))
             self.assertEqual(job["custody"]["reviewStatus"], "generated-candidate")
 
+    def test_retry_failed_jobs_preserves_error_audit_and_requeues_only_failures(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            manifest_path = root / "loop-run" / "manifest.json"
+            manifest = {
+                "schemaVersion": queue.SCHEMA,
+                "runId": "loop-run",
+                "state": "attention-required",
+                "jobs": [
+                    {"id": "failed", "status": "failed", "attemptCount": 1, "error": "idempotency_key"},
+                    {"id": "held", "status": "needs_motion_review", "attemptCount": 1, "error": ""},
+                ],
+            }
+            queue.atomic_write_json(manifest_path, manifest)
+            retried = queue.retry_failed_jobs(manifest_path, "idempotency_key")
+            failed = next(job for job in retried["jobs"] if job["id"] == "failed")
+            held = next(job for job in retried["jobs"] if job["id"] == "held")
+            self.assertEqual(failed["status"], "queued")
+            self.assertEqual(failed["retryHistory"][0]["error"], "idempotency_key")
+            self.assertEqual(held["status"], "needs_motion_review")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -75,6 +75,13 @@ python scripts/h3_builder_loop_queue.py approve-motion /path/to/manifest.json \
   --job-id local-h3-loop:JOB_ID
 ```
 
+Return failed jobs to the queue after correcting a systemic cause. The command preserves the prior error and attempt count in each job's `retryHistory` and appends a queue event:
+
+```bash
+python scripts/h3_builder_loop_queue.py retry-failed /path/to/manifest.json \
+  --error-contains idempotency_key
+```
+
 Motion specifications may be keyed by source job ID, Card ID, Reference ID, Reference title, or Card title. When none exists, a deterministic scene-vocabulary fallback chooses among water/weather, foliage, fire/light, wind/fabric, and a generic existing-element motion rule. A reviewed source-job-specific direction remains the quality path for important cards.
 
 ## Pilot proof

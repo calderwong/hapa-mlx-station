@@ -108,6 +108,27 @@ class H3CardLoopTests(unittest.TestCase):
         changed["request"]["seed"] = 2
         self.assertNotEqual(first, card_loops.receipt_key(changed))
 
+    def test_submission_idempotency_key_is_stable_ascii_and_bounded(self):
+        run_id = "local-h3-" + ("very-long-builder-source-run-" * 20)
+        receipt = "a" * 64
+        first = card_loops.submission_idempotency_key(run_id, receipt)
+        self.assertEqual(first, card_loops.submission_idempotency_key(run_id, receipt))
+        self.assertNotEqual(first, card_loops.submission_idempotency_key(run_id, "b" * 64))
+        self.assertLessEqual(len(first), 128)
+        self.assertTrue(first.isascii())
+
+    def test_frozen_plan_identity_allows_retry_timestamp_to_differ(self):
+        frozen = {
+            "schema_version": card_loops.SCHEMA,
+            "created_at": "2026-09-15T20:00:00Z",
+            "run_id": "retry-run",
+            "entries": [],
+        }
+        retried = dict(frozen, created_at="2026-09-15T21:00:00Z")
+        changed = dict(retried, run_id="different-run")
+        self.assertEqual(card_loops.frozen_plan_identity(frozen), card_loops.frozen_plan_identity(retried))
+        self.assertNotEqual(card_loops.frozen_plan_identity(frozen), card_loops.frozen_plan_identity(changed))
+
     def test_conditioning_uses_only_first_frame_unless_comparison_mode_requests_both(self):
         asset_id = "11111111-1111-4111-8111-111111111111"
         imported = {"asset_id": asset_id, "kind": "image"}

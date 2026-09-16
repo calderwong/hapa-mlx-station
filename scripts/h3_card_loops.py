@@ -514,11 +514,24 @@ def receipt_key(entry: dict[str, Any]) -> str:
     return hashlib.sha256(json.dumps(raw, sort_keys=True).encode()).hexdigest()
 
 
+def submission_idempotency_key(run_id: str, receipt_digest: str) -> str:
+    """Return a stable H3 API key that always fits the 128-ASCII contract."""
+    raw = f"{run_id}:{receipt_digest}".encode("utf-8")
+    return "h3-card-loop:" + hashlib.sha256(raw).hexdigest()
+
+
+def frozen_plan_identity(plan: dict[str, Any]) -> dict[str, Any]:
+    """Exclude the observational timestamp when checking retry compatibility."""
+    return {key: value for key, value in plan.items() if key != "created_at"}
+
+
 def execute_plan(plan: dict[str, Any], output: Path, base_url: str, timeout: float) -> dict[str, Any]:
     output.mkdir(parents=True, exist_ok=True)
     frozen = output / "plan.json"
-    if frozen.exists() and read_json(frozen) != plan:
-        raise RuntimeError("Output directory contains a different frozen plan")
+    if frozen.exists():
+        existing_plan = read_json(frozen)
+        if frozen_plan_identity(existing_plan) != frozen_plan_identity(plan):
+            raise RuntimeError("Output directory contains a different frozen plan")
     if not frozen.exists():
         write_json(frozen, plan)
     catalog = load_receipts(output)
@@ -546,7 +559,7 @@ def execute_plan(plan: dict[str, Any], output: Path, base_url: str, timeout: flo
             bundle = output / slug(entry["card"]["id"])
             bundle.mkdir(parents=True, exist_ok=True)
             write_json(bundle / "request.json", canonical)
-            idempotency = plan["run_id"] + ":" + key[:32]
+            idempotency = submission_idempotency_key(plan["run_id"], key)
             record = client.request("POST", "/jobs", json=canonical,
                                     headers={"Idempotency-Key": idempotency}).json()
             active = record["job_id"]
