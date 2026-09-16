@@ -29,8 +29,11 @@ from hapa_media_node.h3.contract import H3Job
 SCHEMA = "hapa.media.h3.card-loop-batch.v1"
 RECEIPT_SCHEMA = "hapa.media.h3.card-loop-receipt.v1"
 TERMINAL = {"succeeded", "failed", "cancelled", "interrupted"}
-PROMPT_VERSION = "hapa-h3-card-loop-prompt.v1"
-DEFAULT_MOTION = "subtle breathing-like environmental motion, gentle light shimmer, and a few slow drifting particles"
+PROMPT_VERSION = "hapa-h3-card-loop-prompt.v2"
+DEFAULT_MOTION = (
+    "clearly visible but controlled movement in the existing fabric, hair, foliage, weather, reflections, "
+    "particles, and practical light"
+)
 
 
 def read_json(path: Path) -> Any:
@@ -59,21 +62,49 @@ def iso_now() -> str:
     return datetime.now().astimezone().isoformat()
 
 
-def compile_prompt(card: dict[str, Any], motion: str = DEFAULT_MOTION) -> str:
-    """Compile Card intent into a conservative H3 prompt."""
+def source_scene(source_prompt: str) -> str:
+    """Retain concise visual facts from the image-generation receipt."""
+    wanted = (
+        "Interpretive source context:", "Subject:", "Dominant action:",
+        "Environment:", "Supporting symbols:", "Resolved visual thesis:",
+    )
+    facts = []
+    for line in source_prompt.splitlines():
+        clean = line.strip()
+        if clean.startswith(wanted):
+            facts.append(clean)
+    return " ".join(facts)[:1600]
+
+
+def compile_prompt(
+    card: dict[str, Any],
+    motion: str = DEFAULT_MOTION,
+    source_prompt: str = "",
+) -> str:
+    """Compile a timed living-card motion treatment for first-frame H3."""
     title = str(card.get("title") or card.get("id") or "Hapa Reference Card").strip()
     summary = str(card.get("summary") or card.get("publicContext") or "").strip()
-    context = f" The artwork represents {title}."
+    context = f"The artwork represents {title}."
     if summary:
         context += " Its existing visual meaning is: " + re.sub(r"\s+", " ", summary)[:420] + "."
+    scene = source_scene(source_prompt)
+    if scene:
+        context += " Visual source facts: " + re.sub(r"\s+", " ", scene) + "."
     return (
-        "A seamless animated loop of the supplied Hapa card artwork. Preserve the exact subject identity, "
-        "face, anatomy, clothing, palette, symbols, typography, border, background geometry, composition, "
-        "and illustration style. Locked camera and fixed framing. Only restrained cyclic motion: "
-        f"{motion.strip().rstrip('.')}. Motion rises gently from the supplied frame, stays subtle, and returns "
-        "naturally to the exact starting pose and composition at the final frame. No cuts, zoom, pan, camera "
-        "translation, reframing, scene transition, new object, removed object, costume change, text mutation, "
-        "symbol corruption, or permanent transformation. No speech and no music."
+        "Create one five-second living-card shot from the supplied artwork. Static locked camera and fixed "
+        "framing for the entire shot. The supplied image is the exact opening anchor, not a request to freeze "
+        "the scene. Preserve subject identity, face, anatomy, clothing, palette, symbols, background geometry, "
+        "composition, and illustration style while allowing the existing scene to move.\n"
+        "MOTION TIMELINE\n"
+        "- 0.00-0.75 seconds: begin on the supplied artwork; motion becomes visibly readable.\n"
+        f"- 0.75-3.25 seconds: {motion.strip().rstrip('.')}. Reach a clear living peak near 2.50 seconds. "
+        "The movement must be visible at card-game scale, not merely imperceptible noise.\n"
+        "- 3.25-5.00 seconds: smoothly ease the same motion down and settle close to the opening pose and "
+        "lighting. A local source-anchor finish will close the final seam.\n"
+        "Keep the main face, hands, body proportions, object count, and scene layout stable. No camera move, "
+        "zoom, crop, cut, reframing, scene transition, new object, disappearing object, text mutation, symbol "
+        "corruption, identity swap, anatomy warp, dialogue, speech, music, or permanent transformation. "
+        "No ornamental border or typography should be invented. Silent shot.\n"
         + context
     )
 
@@ -105,22 +136,28 @@ def source_dimensions(path: Path) -> tuple[int, int]:
         return image.size
 
 
-def media_record(record: dict[str, Any]) -> tuple[str, str, Path, str] | None:
+def media_record(record: dict[str, Any]) -> tuple[str, str, Path, str, str] | None:
     card = record.get("card") or {}
     image = (record.get("artifacts") or {}).get("image") or {}
     card_id = str(card.get("id") or "").strip()
     revision = str(card.get("revisionId") or "").strip()
     raw_path = str(image.get("path") or image.get("sourcePath") or "").strip()
     sha256 = str(image.get("sha256") or "").replace("sha256:", "").strip()
+    source_job_id = str((record.get("sourceBenchmark") or {}).get("jobId") or "").strip()
     if not card_id or not raw_path or not sha256:
         return None
-    return card_id, revision, Path(raw_path).expanduser().resolve(), sha256
+    return card_id, revision, Path(raw_path).expanduser().resolve(), sha256, source_job_id
 
 
 def build_plan(args: argparse.Namespace) -> dict[str, Any]:
     run = read_json(args.reference_run.expanduser().resolve())
     media = read_json(args.media_catalog.expanduser().resolve())
     cards = {str(card.get("id")): card for card in run.get("cards", []) if card.get("id")}
+    source_manifest_path = getattr(args, "source_manifest", None)
+    source_manifest = read_json(source_manifest_path.expanduser().resolve()) if source_manifest_path else {"jobs": []}
+    source_jobs = {str(job.get("id")): job for job in source_manifest.get("jobs", []) if job.get("id")}
+    motion_specs_path = getattr(args, "motion_specs", None)
+    motion_specs = read_json(motion_specs_path.expanduser().resolve()) if motion_specs_path else {}
     requested = set(args.card_id or [])
     entries = []
     skipped = {"unknown_card": 0, "stale_revision": 0, "missing_file": 0, "digest_mismatch": 0}
@@ -128,7 +165,7 @@ def build_plan(args: argparse.Namespace) -> dict[str, Any]:
         parsed = media_record(record)
         if not parsed:
             continue
-        card_id, revision, image, sha256 = parsed
+        card_id, revision, image, sha256, source_job_id = parsed
         if requested and card_id not in requested:
             continue
         card = cards.get(card_id)
@@ -146,7 +183,13 @@ def build_plan(args: argparse.Namespace) -> dict[str, Any]:
             continue
         source_w, source_h = source_dimensions(image)
         width, height = resolve_canvas(source_w, source_h, args.short_edge)
-        prompt = compile_prompt(card, args.motion)
+        source_job = source_jobs.get(source_job_id) or {}
+        source_prompt = str(source_job.get("prompt") or source_job.get("revisedPrompt") or "")
+        motion_spec = motion_specs.get(card_id) or {}
+        if isinstance(motion_spec, str):
+            motion_spec = {"motion": motion_spec}
+        motion = str(motion_spec.get("motion") or args.motion)
+        prompt = compile_prompt(card, motion, source_prompt)
         entry = {
             "card": {
                 "id": card_id,
@@ -160,6 +203,8 @@ def build_plan(args: argparse.Namespace) -> dict[str, Any]:
                 "width": source_w,
                 "height": source_h,
                 "origin": "hapa-avatar-builder/reference-atlas",
+                "source_job_id": source_job_id,
+                "source_prompt": source_prompt,
             },
             "request": {
                 "contract_version": "hapa.media.h3.job.v1",
@@ -176,10 +221,11 @@ def build_plan(args: argparse.Namespace) -> dict[str, Any]:
             },
             "loop": {
                 "operation": "card-loop",
-                "anchor": "same-frame",
-                "duration_policy": "native",
-                "loop_finish": "none",
+                "anchor": args.anchor_mode,
+                "duration_policy": "exact-five-source-conformed",
+                "loop_finish": "source-overlay-fade",
                 "prompt_version": PROMPT_VERSION,
+                "motion": motion,
             },
         }
         entries.append(entry)
@@ -195,6 +241,10 @@ def build_plan(args: argparse.Namespace) -> dict[str, Any]:
             "reference_run_hash": digest(args.reference_run.expanduser().resolve()),
             "media_catalog": str(args.media_catalog.expanduser().resolve()),
             "media_catalog_hash": digest(args.media_catalog.expanduser().resolve()),
+            "source_manifest": str(source_manifest_path.expanduser().resolve()) if source_manifest_path else "",
+            "source_manifest_hash": digest(source_manifest_path.expanduser().resolve()) if source_manifest_path else "",
+            "motion_specs": str(motion_specs_path.expanduser().resolve()) if motion_specs_path else "",
+            "motion_specs_hash": digest(motion_specs_path.expanduser().resolve()) if motion_specs_path else "",
             "reference_cards": len(cards),
             "image_records": len(media.get("records", [])),
         },
@@ -249,6 +299,57 @@ def make_preview(video: Path, target: Path) -> None:
         raise RuntimeError("Could not make three-loop preview: " + result.stderr[-2000:])
 
 
+def conform_loop(
+    source: Path,
+    model_video: Path,
+    target: Path,
+    width: int,
+    height: int,
+    duration: float = 5.0,
+) -> dict[str, Any]:
+    """Close the seam with the proven FAL-era source-overlay treatment."""
+    binary = shutil.which("ffmpeg")
+    if not binary:
+        raise RuntimeError("ffmpeg is required")
+    model_info = ffprobe(model_video)
+    source_duration = float((model_info.get("format") or {}).get("duration") or 0)
+    if source_duration <= 0:
+        raise RuntimeError("Model artifact has no measurable duration")
+    timing_scale = duration / source_duration if source_duration > duration + 0.01 else 1.0
+    fps = 24
+    anchor_fade = 0.25
+    fade_out_start = duration - 0.5
+    frames = round(duration * fps)
+    filters = ";".join([
+        f"[0:v]scale={width}:{height}:flags=lanczos,fps={fps},trim=duration={duration},setpts=PTS-STARTPTS[still]",
+        (f"[1:v]setpts=PTS*{timing_scale:.9f},fps={fps},trim=duration={duration},setpts=PTS-STARTPTS,"
+         f"format=yuva420p,fade=t=in:st=0:d={anchor_fade}:alpha=1,"
+         f"fade=t=out:st={fade_out_start}:d={anchor_fade}:alpha=1[anim]"),
+        "[still][anim]overlay=shortest=1:format=auto,format=yuv420p[out]",
+    ])
+    result = run_command([
+        binary, "-hide_banner", "-loglevel", "error", "-loop", "1", "-i", str(source),
+        "-i", str(model_video), "-filter_complex", filters, "-map", "[out]", "-an",
+        "-r", str(fps), "-frames:v", str(frames), "-c:v", "libx264", "-preset", "veryfast",
+        "-crf", "15", "-threads", "2", "-movflags", "+faststart", "-y", str(target),
+    ], timeout=900)
+    if result.returncode or not target.is_file():
+        raise RuntimeError("Could not conform source-anchored loop: " + result.stderr[-2000:])
+    return {
+        "schema_version": "hapa.media.h3.card-loop-conformance.v1",
+        "source_duration_seconds": source_duration,
+        "target_duration_seconds": duration,
+        "timing_scale": timing_scale,
+        "fps": fps,
+        "target_frames": frames,
+        "source_anchor_fade_seconds": anchor_fade,
+        "source_anchor_end_hold_seconds": duration - fade_out_start - anchor_fade,
+        "audio_removed": True,
+        "video_reencoded": True,
+        "encoder": "libx264 veryfast CRF 15",
+    }
+
+
 def similarity(left: Path, right: Path, width: int, height: int) -> dict[str, float | None]:
     binary = shutil.which("ffmpeg")
     filters = {
@@ -267,14 +368,25 @@ def similarity(left: Path, right: Path, width: int, height: int) -> dict[str, fl
     return values
 
 
+def extract_middle(video: Path, target: Path, seconds: float = 2.5) -> None:
+    binary = shutil.which("ffmpeg")
+    if not binary:
+        raise RuntimeError("ffmpeg is required")
+    result = run_command([binary, "-hide_banner", "-loglevel", "error", "-ss", str(seconds),
+                          "-i", str(video), "-frames:v", "1", "-y", str(target)])
+    if result.returncode or not target.is_file():
+        raise RuntimeError("Could not extract motion peak: " + result.stderr[-2000:])
+
+
 def validate_bundle(source: Path, video: Path, bundle: Path, width: int, height: int) -> dict[str, Any]:
     info = ffprobe(video)
     streams = info.get("streams", [])
     video_stream = next((stream for stream in streams if stream.get("codec_type") == "video"), None)
     if not video_stream:
         raise RuntimeError("Generated artifact has no video stream")
-    first, last = bundle / "first.png", bundle / "last.png"
+    first, middle, last = bundle / "first.png", bundle / "middle.png", bundle / "last.png"
     extract_frame(video, first)
+    extract_middle(video, middle)
     extract_frame(video, last, last=True)
     make_poster(first, bundle / "poster.webp")
     make_preview(video, bundle / "loop-preview-3x.mp4")
@@ -293,11 +405,24 @@ def validate_bundle(source: Path, video: Path, bundle: Path, width: int, height:
         },
         "loop": {
             "source_first": similarity(source, first, width, height),
+            "source_middle": similarity(source, middle, width, height),
             "source_last": similarity(source, last, width, height),
+            "first_middle": similarity(first, middle, width, height),
             "first_last": similarity(first, last, width, height),
         },
-        "interpretation": "Pixel metrics are seam diagnostics, not an identity or artistic-quality verdict.",
+        "interpretation": (
+            "Endpoint values are seam diagnostics. First-to-middle change is a motion signal, not an identity "
+            "or artistic-quality verdict; lower middle SSIM generally means more visible change."
+        ),
     }
+
+
+def conditioned_request(entry: dict[str, Any], imported: dict[str, Any]) -> dict[str, Any]:
+    request = dict(entry["request"])
+    request["first_frame"] = imported
+    if entry["loop"].get("anchor") == "same-frame":
+        request["last_frame"] = imported
+    return H3Job.model_validate(request).model_dump(mode="json")
 
 
 def load_receipts(root: Path) -> dict[str, Any]:
@@ -345,10 +470,7 @@ def execute_plan(plan: dict[str, Any], output: Path, base_url: str, timeout: flo
             if any(job["status"] not in TERMINAL for job in jobs):
                 raise RuntimeError("Another H3 job is active; this batch will not compete for Metal")
             imported = client.upload(source, "image")
-            request = dict(entry["request"])
-            request["first_frame"] = imported
-            request["last_frame"] = imported
-            canonical = H3Job.model_validate(request).model_dump(mode="json")
+            canonical = conditioned_request(entry, imported)
             bundle = output / slug(entry["card"]["id"])
             bundle.mkdir(parents=True, exist_ok=True)
             write_json(bundle / "request.json", canonical)
@@ -376,12 +498,17 @@ def execute_plan(plan: dict[str, Any], output: Path, base_url: str, timeout: flo
             (bundle / "backend.log").write_text(client.request("GET", f"/jobs/{active}/log").text)
             if record["status"] != "succeeded":
                 raise RuntimeError(f"H3 job {active} ended {record['status']}: {record.get('error')}")
-            video = bundle / "video.mp4"
-            if video.exists():
-                if digest(video) != record["artifact"]["sha256"]:
+            model_video = bundle / "model-video.mp4"
+            if model_video.exists():
+                if digest(model_video) != record["artifact"]["sha256"]:
                     raise RuntimeError("Existing exported video does not match the Hapa artifact")
             else:
-                client.export(record["artifact"], video)
+                client.export(record["artifact"], model_video)
+            video = bundle / "video.mp4"
+            conformance = conform_loop(
+                source, model_video, video, canonical["width"], canonical["height"], duration=5.0,
+            )
+            write_json(bundle / "conformance.json", conformance)
             metrics = validate_bundle(source, video, bundle, canonical["width"], canonical["height"])
             write_json(bundle / "metrics.json", metrics)
             receipt = {
@@ -395,6 +522,12 @@ def execute_plan(plan: dict[str, Any], output: Path, base_url: str, timeout: flo
                 "request": canonical,
                 "job_id": record["job_id"],
                 "artifact": record["artifact"],
+                "delivery": {
+                    "path": str(video),
+                    "sha256": digest(video),
+                    "bytes": video.stat().st_size,
+                    "conformance": conformance,
+                },
                 "metrics": metrics,
                 "bundle": str(bundle),
                 "custody": {
@@ -431,6 +564,10 @@ def parser() -> argparse.ArgumentParser:
     plan = commands.add_parser("plan", help="Freeze eligible Avatar Builder cards and canonical H3 requests")
     plan.add_argument("--reference-run", type=Path, required=True)
     plan.add_argument("--media-catalog", type=Path, required=True)
+    plan.add_argument("--source-manifest", type=Path,
+                      help="Optional image-generation manifest supplying visual source prompts")
+    plan.add_argument("--motion-specs", type=Path,
+                      help="Optional JSON object mapping Card IDs to reviewed motion directions")
     plan.add_argument("--output", type=Path, required=True)
     plan.add_argument("--card-id", action="append", default=[])
     plan.add_argument("--limit", type=int, default=0)
@@ -438,6 +575,8 @@ def parser() -> argparse.ArgumentParser:
     plan.add_argument("--steps", type=int, default=8)
     plan.add_argument("--seed", type=int, default=314159)
     plan.add_argument("--motion", default=DEFAULT_MOTION)
+    plan.add_argument("--anchor-mode", choices=("first-frame", "same-frame"), default="first-frame",
+                      help="First-frame leaves room for motion; same-frame is a conservative comparison mode")
     plan.add_argument("--run-id")
     run = commands.add_parser("run", help="Execute a frozen plan one H3 job at a time")
     run.add_argument("plan", type=Path)

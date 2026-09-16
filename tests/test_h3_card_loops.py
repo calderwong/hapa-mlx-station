@@ -23,19 +23,21 @@ class H3CardLoopTests(unittest.TestCase):
         self.assertLess(abs((width / height) - 0.75), 0.02)
         self.assertLessEqual(abs(min(width, height) - 512), 32)
 
-    def test_prompt_compiler_preserves_card_and_closes_loop(self):
+    def test_prompt_compiler_uses_timed_visible_motion_and_source_facts(self):
         prompt = card_loops.compile_prompt({
             "id": "reference:test",
             "title": "Test Card",
             "summary": "A lantern above a quiet harbor.",
-        }, "lantern light pulses gently")
+        }, "lantern light pulses visibly", "Subject: a keeper. Environment: a storm harbor.")
         self.assertIn("Test Card", prompt)
-        self.assertIn("exact starting pose", prompt.lower())
-        self.assertIn("final frame", prompt)
-        self.assertIn("Locked camera", prompt)
+        self.assertIn("0.75-3.25 seconds", prompt)
+        self.assertIn("clear living peak", prompt)
+        self.assertIn("not a request to freeze", prompt)
+        self.assertIn("Subject: a keeper", prompt)
+        self.assertIn("Static locked camera", prompt)
         self.assertIn("text mutation", prompt)
 
-    def test_plan_uses_same_frame_semantics_and_verified_source(self):
+    def test_plan_uses_first_frame_semantics_verified_source_and_motion_receipts(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             image = root / "card.png"
@@ -43,22 +45,35 @@ class H3CardLoopTests(unittest.TestCase):
             image_hash = card_loops.digest(image)
             run = root / "run.json"
             media = root / "media.json"
+            source_manifest = root / "source.json"
+            motion_specs = root / "motion.json"
             run.write_text(json.dumps({"cards": [{
                 "id": "reference:test", "revisionId": "reference:test:r1",
                 "title": "Test", "summary": "A quiet card",
             }]}))
             media.write_text(json.dumps({"records": [{
                 "card": {"id": "reference:test", "revisionId": "reference:test:r1"},
+                "sourceBenchmark": {"jobId": "image-job:test"},
                 "artifacts": {"image": {"path": str(image), "sha256": image_hash}},
             }]}))
+            source_manifest.write_text(json.dumps({"jobs": [{
+                "id": "image-job:test", "prompt": "Subject: a keeper. Environment: a storm harbor.",
+            }]}))
+            motion_specs.write_text(json.dumps({"reference:test": {
+                "motion": "the lantern and rain move visibly",
+            }}))
             args = argparse.Namespace(
                 reference_run=run, media_catalog=media, card_id=[], limit=1,
                 short_edge=512, steps=8, seed=7, motion="soft light",
-                run_id="test-run",
+                run_id="test-run", anchor_mode="first-frame",
+                source_manifest=source_manifest, motion_specs=motion_specs,
             )
             plan = card_loops.build_plan(args)
             entry = plan["entries"][0]
-            self.assertEqual(entry["loop"]["anchor"], "same-frame")
+            self.assertEqual(entry["loop"]["anchor"], "first-frame")
+            self.assertEqual(entry["loop"]["motion"], "the lantern and rain move visibly")
+            self.assertIn("storm harbor", entry["request"]["prompt"])
+            self.assertEqual(entry["source"]["source_job_id"], "image-job:test")
             self.assertEqual(entry["request"]["frames"], 124)
             self.assertEqual(entry["request"]["fps"], 24)
             self.assertFalse(entry["request"]["audio"])
@@ -76,6 +91,7 @@ class H3CardLoopTests(unittest.TestCase):
             args = argparse.Namespace(
                 reference_run=run, media_catalog=media, card_id=["reference:missing"], limit=1,
                 short_edge=512, steps=8, seed=7, motion="soft light", run_id="test-run",
+                anchor_mode="first-frame", source_manifest=None, motion_specs=None,
             )
             with self.assertRaisesRegex(ValueError, "not eligible"):
                 card_loops.build_plan(args)
@@ -85,12 +101,30 @@ class H3CardLoopTests(unittest.TestCase):
             "card": {"id": "reference:test", "revision_id": "r1"},
             "source": {"sha256": "a" * 64},
             "request": {"seed": 1},
-            "loop": {"anchor": "same-frame"},
+            "loop": {"anchor": "first-frame"},
         }
         first = card_loops.receipt_key(base)
         changed = json.loads(json.dumps(base))
         changed["request"]["seed"] = 2
         self.assertNotEqual(first, card_loops.receipt_key(changed))
+
+    def test_conditioning_uses_only_first_frame_unless_comparison_mode_requests_both(self):
+        asset_id = "11111111-1111-4111-8111-111111111111"
+        imported = {"asset_id": asset_id, "kind": "image"}
+        entry = {
+            "request": {
+                "contract_version": "hapa.media.h3.job.v1", "prompt": "Visible rain moves.",
+                "backend": "vpipe", "width": 480, "height": 640, "frames": 124,
+                "fps": 24, "steps": 8, "seed": 3, "audio": False, "references": [],
+            },
+            "loop": {"anchor": "first-frame"},
+        }
+        first_only = card_loops.conditioned_request(entry, imported)
+        self.assertEqual(first_only["first_frame"]["asset_id"], asset_id)
+        self.assertIsNone(first_only["last_frame"])
+        entry["loop"]["anchor"] = "same-frame"
+        both = card_loops.conditioned_request(entry, imported)
+        self.assertEqual(both["last_frame"]["asset_id"], asset_id)
 
 
 if __name__ == "__main__":

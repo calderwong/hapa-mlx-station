@@ -4,8 +4,9 @@ Status: verified local prototype on Apple M3 Ultra. Exact tested modes, sizes, t
 
 H3 is a capability of Hapa MLX Station: one Pydantic job contract feeds the media service, HTTP API, shell CLI, browser editor and graph descriptor. Hapa owns job admission, persistence, provenance and artifacts. [VPIPE by tgo-app-dev](https://github.com/tgo-app-dev/vpipe) owns model execution. [MiniMax H3](https://github.com/MiniMax-AI/MiniMax-H3) owns the model; the [Comfy-Org checkpoint repack](https://huggingface.co/Comfy-Org/MiniMax-H3) supplies the weights. These remain independently attributed upstream projects.
 
-For revision-bound Avatar Builder stills, the [H3 Hapa Card loop process](CARD_LOOPS.md) freezes a resumable batch, sends the same image as both FL2VA endpoints through this service, and creates review bundles with provenance and seam diagnostics.
+For revision-bound Avatar Builder stills, the [H3 Hapa Card loop process](CARD_LOOPS.md) freezes a resumable batch, uses the still as the FL2VA opening anchor, and creates exact-five-second review bundles with provenance, source-conformed seams, and midpoint motion diagnostics.
 The [2026-09-15 Reference Card smoke report](REFERENCE_CARD_LOOP_SMOKE_2026-09-15.md) records the first three live outputs, timings, seam diagnostics, and acceptance boundary.
+The [motion-strategy correction](REFERENCE_CARD_MOTION_STRATEGY_2026-09-15.md) explains why identical endpoints suppressed animation and records the first-frame, timed-prompt, source-conformed replacement.
 
 ## Use
 

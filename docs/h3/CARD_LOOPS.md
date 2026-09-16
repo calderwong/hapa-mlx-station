@@ -2,7 +2,7 @@
 
 Status: repeatable local prototype on the installed Apple Silicon VPIPE/BF16 backend. This process does not claim Turbo acceleration or production-wide quality acceptance.
 
-The first measured three-card smoke run is recorded in [REFERENCE_CARD_LOOP_SMOKE_2026-09-15.md](REFERENCE_CARD_LOOP_SMOKE_2026-09-15.md).
+The first measured three-card smoke run is recorded in [REFERENCE_CARD_LOOP_SMOKE_2026-09-15.md](REFERENCE_CARD_LOOP_SMOKE_2026-09-15.md). Its identical first/last conditioning preserved the scene but suppressed useful motion. The corrected FAL-informed strategy and A/B evidence are in [REFERENCE_CARD_MOTION_STRATEGY_2026-09-15.md](REFERENCE_CARD_MOTION_STRATEGY_2026-09-15.md).
 
 `scripts/h3_card_loops.py` turns revision-bound Hapa Avatar Builder Reference Card stills into approximately five-second H3 loop candidates through the existing Hapa Media Node. It does not create another server, queue, artifact store, or model runner.
 
@@ -13,11 +13,12 @@ Each selected card is frozen into a plan with its Card/revision ID, source path 
 1. verifies the frozen source digest;
 2. refuses to run beside another active H3 job;
 3. imports the still into the existing immutable station asset registry;
-4. supplies that same asset as both FL2VA `first_frame` and `last_frame`;
+4. supplies the asset as FL2VA `first_frame` only, leaving the model room to animate;
 5. submits the canonical `hapa.media.h3.job.v1` request through the local API;
 6. exports and verifies the station artifact;
-7. writes `video.mp4`, `poster.webp`, endpoint frames, `generation.json`, `metrics.json`, and `loop-preview-3x.mp4`;
-8. appends the completed receipt to a resumable `catalog.json`.
+7. preserves the station artifact as `model-video.mp4`, then creates an exact five-second silent `video.mp4` with source-still fades over the opening and closing quarter-second;
+8. writes poster, first/middle/last frames, `generation.json`, `conformance.json`, `metrics.json`, and `loop-preview-3x.mp4`;
+9. appends the completed receipt to a resumable `catalog.json`.
 
 The canonical artifact remains the station Hapa artifact. The three-repeat preview exists only for seam review. Source Avatar Builder data is read-only. Generated loops remain proposals requiring human review; they are not identity truth, canon promotion, public activation, or minting.
 
@@ -29,6 +30,8 @@ Use current owner paths explicitly. This keeps the process portable and prevents
 python scripts/h3_card_loops.py plan \
   --reference-run /path/to/hapa-avatar-builder/data/echo-reference-mining/latest.json \
   --media-catalog /path/to/hapa-avatar-builder/data/echo-reference-animated-media.json \
+  --source-manifest /path/to/reference-image-production/manifest.json \
+  --motion-specs docs/h3/reference-card-motion-specs.example.json \
   --card-id reference:dylan-thomas-good-night \
   --card-id reference:byron-when-we-two-parted \
   --short-edge 512 \
@@ -37,7 +40,9 @@ python scripts/h3_card_loops.py plan \
   --output /path/to/private-run/plan.json
 ```
 
-Omit `--card-id` and use `--limit N` for a bounded catalog-order sample. Planning verifies every selected image and does not contact the media service or mutate runtime state.
+Omit `--card-id` and use `--limit N` for a bounded catalog-order sample. Planning verifies every selected image and does not contact the media service or mutate runtime state. `--source-manifest` contributes the original image-generation scene facts. `--motion-specs` is a reviewed Card-ID-to-motion map for details that cannot be reliably inferred from the still's semantic Card summary. Both files are hashed into the plan.
+
+`--anchor-mode first-frame` is the default. `--anchor-mode same-frame` exists only for controlled comparisons; on the current BF16 backend, sending the identical asset as both endpoints produced almost-static results.
 
 The current BF16 baseline uses eight steps. Four steps is an experimental preview setting, not a Turbo preset. No Turbo adapter is installed or implied by this process. Canvas selection keeps the short edge near the requested size, aligns both dimensions to 32, and minimizes aspect error. Use `--short-edge 768` for a higher-resolution card evaluation after a 512-class proof succeeds.
 
@@ -54,9 +59,11 @@ Run `hapa media h3 doctor` first. The installed service must report `ok=true`, `
 
 ## Prompt and quality policy
 
-The compiler asks H3 to preserve the complete supplied artwork and permits only small cyclic motion with locked framing. It explicitly forbids cuts, camera travel, reframing, object changes, typography mutation, and permanent transformation. Audio is absent from the published card-loop artifact.
+The compiler follows the successful FAL H3 Max Turbo pattern without claiming Turbo equivalence: it combines image-specific source facts with a reviewed motion vocabulary and explicit 0–0.75, 0.75–3.25, and 3.25–5.00 second phases. It tells H3 that the supplied image is an opening anchor rather than a freeze request, asks for movement that is readable at card-game scale, and keeps the camera, identity, anatomy, object count, and composition stable.
 
-The process records source→first, source→last, and first→last SSIM/PSNR. Those values are diagnostic seam signals, not identity or artistic-quality scores. Human review should rank identity, face/anatomy, symbols/text, composition, motion, seam, camera drift, and invented objects before speed.
+The local conformance stage owns the hard delivery guarantees. It removes audio, retimes the native 5.167-second artifact to five seconds, fades from the exact source still for 0.25 seconds, fades back from 4.50–4.75 seconds, holds the still for the last 0.25 seconds, and emits H.264 at 24 fps and 120 frames. The unmodified station artifact remains beside it with its Hapa digest and lineage.
+
+The process records source→first/middle/last and first→middle/last SSIM/PSNR. Endpoint values diagnose the seam; first→middle is a coarse visible-motion signal. Lower midpoint SSIM usually indicates more change, but it is not an identity or artistic-quality score. Human review should rank identity, face/anatomy, symbols/text, composition, motion, seam, camera drift, and invented objects before speed.
 
 ## Current environment finding
 
@@ -66,4 +73,4 @@ The 2026-09-15 inventory contains 1,506 active Reference Card records and 853 re
 
 - The installed production baseline is native VPIPE BF16; Turbo v4-600, LightX2V, h3.c, persistent model residency, and sparse attention remain separate measured experiments.
 - Builder ingestion is intentionally separate. A human-approved receipt can be adapted into the existing `ingest-reference-adaptive-loops.mjs` custody path, but this runner does not write the Builder store.
-- Exact five seconds is not the default. The 124 endpoint-preserving frames produce about 5.167 seconds. An exact-five retime should keep all frames and be added only when a consuming Card surface requires it.
+- Automatic visual motion-spec generation is not installed. Source image prompts provide scene facts, but a human-reviewed motion map remains the quality path for cards whose image prompt did not name visible objects.

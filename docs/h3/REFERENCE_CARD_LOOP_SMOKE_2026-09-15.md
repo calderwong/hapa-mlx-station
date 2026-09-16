@@ -1,6 +1,6 @@
 # Reference Card H3 loop smoke — 2026-09-15
 
-Status: pass for a bounded local prototype; human artistic review is still required before any Avatar Builder ingestion or canon promotion.
+Status: technical pass, motion-quality fail. The outputs decoded and closed their seams, but identical first/last conditioning suppressed visible animation. This strategy is superseded by [REFERENCE_CARD_MOTION_STRATEGY_2026-09-15.md](REFERENCE_CARD_MOTION_STRATEGY_2026-09-15.md).
 
 ## Scope
 
@@ -25,7 +25,7 @@ Environment:
 
 Every artifact decoded successfully as H.264, 480 × 640, 124 frames, 24 fps, 5.166667 seconds, with no audio stream. Artifact SHA-256 values and complete request, execution, source, and custody provenance are in the result catalog.
 
-The SSIM values are seam diagnostics, not identity or aesthetic scores. The first/last endpoint agreement was high across all three candidates. Contact-sheet review found stable composition and identity with no obvious camera movement, cuts, new objects, typography mutation, or large endpoint drift. Motion subtlety and semantic quality should still be reviewed from the repeated previews before approval.
+The SSIM values are seam diagnostics, not identity or aesthetic scores. The first/last endpoint agreement was high across all three candidates, but subsequent playback review found that motion was too weak to function as a living card. The same-image endpoint constraint and preservation-heavy prompt made the clips effectively static. Stable composition alone is not acceptance.
 
 ## Outputs
 
@@ -43,4 +43,4 @@ Each card bundle contains the canonical `video.mp4`, a three-repeat seam preview
 
 ## Acceptance boundary
 
-This test proves that the installed Hapa Media Node can repeatedly create and package H3 loop candidates from eligible Reference Card art. It does not prove Turbo operation, exact five-second delivery, large-batch throughput, or Builder ingestion. The generated outputs are station-local proposals with human review required; they are not canon, public, or mint-ready artifacts.
+This test proves only that the installed Hapa Media Node can repeatedly generate and package endpoint-conditioned H3 artifacts. It does not pass the visible-motion requirement and must not be used as the production card-loop recipe. It does not prove Turbo operation, exact five-second delivery, large-batch throughput, or Builder ingestion. The generated outputs are station-local rejected experiments, not canon, public, or mint-ready artifacts.
