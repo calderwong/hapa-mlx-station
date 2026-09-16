@@ -378,6 +378,77 @@ def extract_middle(video: Path, target: Path, seconds: float = 2.5) -> None:
         raise RuntimeError("Could not extract motion peak: " + result.stderr[-2000:])
 
 
+def motion_diagnostics(video: Path) -> dict[str, Any]:
+    """Measure framewise temporal change outside the source-overlay seam windows."""
+    try:
+        import cv2
+        import numpy as np
+    except ImportError:
+        return {"available": False, "reason": "OpenCV and NumPy are required"}
+    capture = cv2.VideoCapture(str(video))
+    if not capture.isOpened():
+        raise RuntimeError("Could not open conformed loop for motion analysis")
+    fps = float(capture.get(cv2.CAP_PROP_FPS) or 24)
+    frame_count = int(capture.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+    start_frame = max(1, round(fps * 0.30))
+    end_frame = max(start_frame + 2, frame_count - round(fps * 0.55))
+    prior = None
+    flow_means: list[float] = []
+    flow_medians: list[float] = []
+    flow_p95s: list[float] = []
+    active_fractions: list[float] = []
+    luminance: list[float] = []
+    index = 0
+    scale_to_source = 1.0
+    try:
+        while True:
+            ok, frame = capture.read()
+            if not ok:
+                break
+            if index < start_frame:
+                index += 1
+                continue
+            if index > end_frame:
+                break
+            source_height, source_width = frame.shape[:2]
+            analysis_width = min(240, source_width)
+            analysis_height = max(2, round(source_height * analysis_width / source_width))
+            scale_to_source = source_width / analysis_width
+            gray = cv2.cvtColor(cv2.resize(frame, (analysis_width, analysis_height)), cv2.COLOR_BGR2GRAY)
+            luminance.append(float(gray.mean() / 255.0))
+            if prior is not None:
+                flow = cv2.calcOpticalFlowFarneback(
+                    prior, gray, None, 0.5, 3, 15, 2, 5, 1.1, 0,
+                )
+                magnitude = cv2.magnitude(flow[..., 0], flow[..., 1]) * scale_to_source
+                flow_means.append(float(magnitude.mean()))
+                flow_medians.append(float(np.median(magnitude)))
+                flow_p95s.append(float(np.percentile(magnitude, 95)))
+                active_fractions.append(float(np.mean(magnitude >= 0.5)))
+            prior = gray
+            index += 1
+    finally:
+        capture.release()
+    if not flow_means:
+        raise RuntimeError("Loop has too few frames for motion analysis")
+    return {
+        "available": True,
+        "method": "Farneback dense optical flow at 240px analysis width, rescaled to output pixels",
+        "analysis_window_frames": [start_frame, end_frame],
+        "analysis_pairs": len(flow_means),
+        "mean_flow_pixels_per_frame": float(np.mean(flow_means)),
+        "median_flow_pixels_per_frame": float(np.mean(flow_medians)),
+        "mean_p95_flow_pixels_per_frame": float(np.mean(flow_p95s)),
+        "peak_mean_flow_pixels_per_frame": float(np.max(flow_means)),
+        "active_pixel_fraction_ge_0_5px": float(np.mean(active_fractions)),
+        "luminance_range": float(max(luminance) - min(luminance)) if luminance else 0.0,
+        "interpretation": (
+            "Optical flow estimates temporal visibility, not semantic correctness. High median flow may indicate "
+            "camera drift; review the video and sampled frames before accepting a prompt."
+        ),
+    }
+
+
 def validate_bundle(source: Path, video: Path, bundle: Path, width: int, height: int) -> dict[str, Any]:
     info = ffprobe(video)
     streams = info.get("streams", [])
@@ -410,6 +481,7 @@ def validate_bundle(source: Path, video: Path, bundle: Path, width: int, height:
             "first_middle": similarity(first, middle, width, height),
             "first_last": similarity(first, last, width, height),
         },
+        "motion": motion_diagnostics(video),
         "interpretation": (
             "Endpoint values are seam diagnostics. First-to-middle change is a motion signal, not an identity "
             "or artistic-quality verdict; lower middle SSIM generally means more visible change."

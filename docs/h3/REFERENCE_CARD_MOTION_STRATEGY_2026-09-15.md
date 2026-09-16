@@ -1,6 +1,6 @@
 # Reference Card motion strategy correction — 2026-09-15
 
-Status: corrected local prototype with visible motion on three cards. Human visual approval is still required.
+Status: corrected local prototype with visible motion on three cards, followed by FAL-calibrated prompt iteration on the two under-animated cards. Human visual approval is still required.
 
 ## Finding
 
@@ -24,7 +24,7 @@ A sampled FAL Reference Card loop measured `0.820968` first-to-middle SSIM and s
 - Produce the delivery `video.mp4` with the proven source-overlay treatment: exact 5.000 seconds, 24 fps, 120 frames, silent, 0.25-second opening fade, fade back from 4.50–4.75 seconds, and a final 0.25-second source hold.
 - Measure the middle frame as well as both endpoints.
 
-## Results
+## First-frame correction results
 
 All runs used the installed VPIPE BF16 FL2VA backend at 480 × 640, 124 native frames, eight steps, and fixed seeds. Delivery files are 480 × 640, 120 frames, 24 fps, 5.000 seconds, H.264, with no audio.
 
@@ -36,6 +36,47 @@ All runs used the installed VPIPE BF16 FL2VA backend at 480 × 640, 124 native f
 
 For the same Dylan artwork, changing from identical endpoints to the corrected first-frame strategy moved first-to-middle SSIM from `0.944945` to `0.786754`, while conformance improved first-to-last agreement from `0.944806` to `0.982934`. This is the strongest direct evidence that endpoint locking—not the local model installation—caused the frozen first pass.
 
+## FAL-calibrated prompt iteration
+
+Playback review found that the corrected Dylan motion was obvious, but Byron and Yew were still too subtle. Midpoint SSIM alone did not catch that difference reliably. The runner now adds a seam-excluded dense optical-flow diagnostic to `metrics.json`: mean, median, 95th-percentile and peak flow, the fraction of pixels moving at least 0.5 output pixels per frame, and the luminance range. It analyzes frames 7–107 so the source-overlay opening and finish do not inflate the score. These values remain diagnostics rather than automatic artistic acceptance.
+
+Three successful FAL H3 Max Turbo samples established a directional comparison band:
+
+| FAL sample | Mean flow px/frame | Active pixels ≥0.5 px | Luminance range |
+| --- | ---: | ---: | ---: |
+| Rainy Tacoma window | 0.1195 | 5.25% | 0.1216 |
+| Heavy rain / river machinery | 0.3405 | 14.46% | 0.0580 |
+| Golden tree / root energy | 0.2353 | 9.45% | 0.0689 |
+
+The prior local Byron result had only `0.28%` active pixels. The prior Yew result reached `2.82%`, but sampled frames showed that much of its change was low-salience lighting. Five four-step scouts held the seed constant within each card and changed only the motion direction:
+
+| Card / scout | Prompt strategy | Active pixels ≥0.5 px | Visual result |
+| --- | --- | ---: | --- |
+| Byron weather | Rain, splashes, ripples, boat rocking | 1.75% | Atmosphere remained too subtle. |
+| Byron action | Hand releases boat; boat travels one full boat-length | 5.95% | Clear focal displacement; selected. |
+| Yew canopy | Gust crosses the entire crown | 12.70% | Large-area foliage motion, but the focal action remained quiet. |
+| Yew hand/light | Hand travels; golden wake follows | 1.89% | Focal light was readable, but environment stayed subdued. |
+| Yew hybrid | Entire-crown gust plus full-coffin traveling light | 9.79% | Both large-area and focal motion remained readable; selected. |
+
+The selected prompts were regenerated at eight steps:
+
+| Card | Job | First→middle SSIM | Mean flow px/frame | Active pixels ≥0.5 px | Visual finding |
+| --- | --- | ---: | ---: | ---: | --- |
+| `reference:byron-when-we-two-parted` | `4af10c83-f13c-430d-9358-665caa283107` | 0.820720 | 0.1227 | 4.61% | Boat travels visibly away from the opening hand while rain, water, flame, sleeve and hair remain coherent. |
+| `reference:kew-yew-symbolism` | `18178e87-81bd-4c9a-9f83-d5eddfd10710` | 0.730599 | 0.3801 | 16.67% | Crown wave, hand movement, feather travel and a full-length golden coffin pulse are obvious at card scale. |
+
+Both delivery clips are 480 × 640, 120 frames, 24 fps, exactly 5.000 seconds and silent. Their first-to-last SSIM values are `0.983982` and `0.983938`, respectively.
+
+## Prompt rule
+
+Do not rely on adjectives such as “subtle,” “gentle,” or “living.” Name one or two actions with measurable scene-relative displacement:
+
+- `one full boat-length`, `several inches`, `one quarter rotation`;
+- `across the entire frame`, `through the entire crown`, `the full coffin length`;
+- a mover, a visible path, and a stable element: `boat glides through rippling water; face and body remain stable`.
+
+Broad ambient motion alone may be ignored. A focal action alone may leave most of the card feeling static. The most reliable FAL-like prompt pairs one scene-scale environmental wave with one unmistakable focal displacement, then locks camera, identity, geometry and object count.
+
 ## Boundary
 
-The local runtime is native BF16 MiniMax H3, not H3 Max Turbo, and no Turbo adapter is installed. The corrected flow borrows the FAL prompt structure and deterministic finishing method; it does not claim model or speed parity. The three outputs are review candidates and do not mutate Avatar Builder data or become canon automatically.
+The local runtime is native BF16 MiniMax H3, not H3 Max Turbo, and no Turbo adapter is installed. The corrected flow borrows the FAL prompt structure and deterministic finishing method; it does not claim model or speed parity. All generated outputs are review candidates and do not mutate Avatar Builder data or become canon automatically.

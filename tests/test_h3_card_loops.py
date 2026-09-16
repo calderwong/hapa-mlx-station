@@ -126,6 +126,31 @@ class H3CardLoopTests(unittest.TestCase):
         both = card_loops.conditioned_request(entry, imported)
         self.assertEqual(both["last_frame"]["asset_id"], asset_id)
 
+    def test_motion_diagnostics_detects_a_moving_subject(self):
+        try:
+            import cv2
+            import numpy as np
+        except ImportError:
+            self.skipTest("OpenCV and NumPy are optional motion-diagnostic dependencies")
+        with tempfile.TemporaryDirectory() as directory:
+            video = Path(directory) / "moving.mp4"
+            writer = cv2.VideoWriter(
+                str(video), cv2.VideoWriter_fourcc(*"mp4v"), 24, (160, 120),
+            )
+            self.assertTrue(writer.isOpened())
+            for frame_index in range(120):
+                frame = np.zeros((120, 160, 3), dtype=np.uint8)
+                left = 20 + min(frame_index, 100)
+                frame[45:75, left:left + 24] = 255
+                writer.write(frame)
+            writer.release()
+            diagnostics = card_loops.motion_diagnostics(video)
+            self.assertTrue(diagnostics["available"])
+            self.assertEqual(diagnostics["analysis_window_frames"], [7, 107])
+            self.assertEqual(diagnostics["analysis_pairs"], 100)
+            self.assertGreater(diagnostics["active_pixel_fraction_ge_0_5px"], 0.01)
+            self.assertGreater(diagnostics["peak_mean_flow_pixels_per_frame"], 0.05)
+
 
 if __name__ == "__main__":
     unittest.main()

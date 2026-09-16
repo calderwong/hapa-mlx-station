@@ -63,7 +63,9 @@ The compiler follows the successful FAL H3 Max Turbo pattern without claiming Tu
 
 The local conformance stage owns the hard delivery guarantees. It removes audio, retimes the native 5.167-second artifact to five seconds, fades from the exact source still for 0.25 seconds, fades back from 4.50–4.75 seconds, holds the still for the last 0.25 seconds, and emits H.264 at 24 fps and 120 frames. The unmodified station artifact remains beside it with its Hapa digest and lineage.
 
-The process records source→first/middle/last and first→middle/last SSIM/PSNR. Endpoint values diagnose the seam; first→middle is a coarse visible-motion signal. Lower midpoint SSIM usually indicates more change, but it is not an identity or artistic-quality score. Human review should rank identity, face/anatomy, symbols/text, composition, motion, seam, camera drift, and invented objects before speed.
+The process records source→first/middle/last and first→middle/last SSIM/PSNR. Endpoint values diagnose the seam; first→middle is a coarse visible-motion signal. It also records seam-excluded dense optical-flow values and luminance range. The most useful prompt-comparison value is `active_pixel_fraction_ge_0_5px`, but no metric establishes semantic correctness: camera drift, global flicker, or anatomy deformation can score highly. Human review should rank identity, face/anatomy, symbols/text, composition, readable subject motion, seam, camera drift, and invented objects before speed.
+
+For motion directions, specify scene-relative displacement rather than strength adjectives: for example, a boat moves `one full boat-length`, a light band travels `the full coffin length`, or a gust crosses `the entire crown`. Pair one broad environmental wave with one focal action when the composition supports it, and state which face, body, object and geometry must remain stable. See the measured prompt variants in [REFERENCE_CARD_MOTION_STRATEGY_2026-09-15.md](REFERENCE_CARD_MOTION_STRATEGY_2026-09-15.md).
 
 ## Current environment finding
 
