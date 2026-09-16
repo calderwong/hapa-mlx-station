@@ -7,6 +7,7 @@ H3 is a capability of Hapa MLX Station: one Pydantic job contract feeds the medi
 For revision-bound Avatar Builder stills, the [H3 Hapa Card loop process](CARD_LOOPS.md) freezes a resumable batch, uses the still as the FL2VA opening anchor, and creates exact-five-second review bundles with provenance, source-conformed seams, and midpoint motion diagnostics.
 The [2026-09-15 Reference Card smoke report](REFERENCE_CARD_LOOP_SMOKE_2026-09-15.md) records the first three live outputs, timings, seam diagnostics, and acceptance boundary.
 The [motion-strategy correction](REFERENCE_CARD_MOTION_STRATEGY_2026-09-15.md) explains why identical endpoints suppressed animation and records the first-frame, timed-prompt, source-conformed replacement.
+The [Avatar Builder local-H3 missing-loop queue](BUILDER_LOOP_QUEUE.md) scans completed Reference-image runs, generates missing loops sequentially, applies seam and motion gates, and publishes passing review candidates through the Builder's existing image-run/loop-run join.
 
 ## Use
 

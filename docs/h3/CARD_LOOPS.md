@@ -4,7 +4,7 @@ Status: repeatable local prototype on the installed Apple Silicon VPIPE/BF16 bac
 
 The first measured three-card smoke run is recorded in [REFERENCE_CARD_LOOP_SMOKE_2026-09-15.md](REFERENCE_CARD_LOOP_SMOKE_2026-09-15.md). Its identical first/last conditioning preserved the scene but suppressed useful motion. The corrected FAL-informed strategy and A/B evidence are in [REFERENCE_CARD_MOTION_STRATEGY_2026-09-15.md](REFERENCE_CARD_MOTION_STRATEGY_2026-09-15.md).
 
-`scripts/h3_card_loops.py` turns revision-bound Hapa Avatar Builder Reference Card stills into approximately five-second H3 loop candidates through the existing Hapa Media Node. It does not create another server, queue, artifact store, or model runner.
+`scripts/h3_card_loops.py` turns revision-bound Hapa Avatar Builder Reference Card stills into approximately five-second H3 loop candidates through the existing Hapa Media Node. It does not create another server, artifact store, or model runner. The companion [Avatar Builder missing-loop queue](BUILDER_LOOP_QUEUE.md) wraps this runner in the Builder's existing image-run/loop-run attachment contract.
 
 ## Contract
 
@@ -20,7 +20,7 @@ Each selected card is frozen into a plan with its Card/revision ID, source path 
 8. writes poster, first/middle/last frames, `generation.json`, `conformance.json`, `metrics.json`, and `loop-preview-3x.mp4`;
 9. appends the completed receipt to a resumable `catalog.json`.
 
-The canonical artifact remains the station Hapa artifact. The three-repeat preview exists only for seam review. Source Avatar Builder data is read-only. Generated loops remain proposals requiring human review; they are not identity truth, canon promotion, public activation, or minting.
+The canonical artifact remains the station Hapa artifact. The three-repeat preview exists only for seam review. The standalone runner keeps source Avatar Builder data read-only. The queue adapter may add a completed loop-run manifest beneath Builder application data, but it never changes the source image or image-run manifest. Generated loops remain proposals requiring human review; they are not identity truth, canon promotion, public activation, or minting.
 
 ## Plan a batch
 
@@ -74,5 +74,5 @@ The 2026-09-15 inventory contains 1,506 active Reference Card records and 853 re
 ## Deliberate gaps
 
 - The installed production baseline is native VPIPE BF16; Turbo v4-600, LightX2V, h3.c, persistent model residency, and sparse attention remain separate measured experiments.
-- Builder ingestion is intentionally separate. A human-approved receipt can be adapted into the existing `ingest-reference-adaptive-loops.mjs` custody path, but this runner does not write the Builder store.
+- Static Reference Atlas catalog replacement still uses the existing `ingest-reference-adaptive-loops.mjs` custody path. Generated Reference-image runs use [the local-H3 queue adapter](BUILDER_LOOP_QUEUE.md), which publishes through the Builder's native `sourceImageRunId + sourceJobId` join without replacing catalog records.
 - Automatic visual motion-spec generation is not installed. Source image prompts provide scene facts, but a human-reviewed motion map remains the quality path for cards whose image prompt did not name visible objects.

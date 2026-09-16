@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Plan and render reproducible MiniMax H3 loops for Hapa Reference Cards.
 
-The Avatar Builder remains read-only. This process imports immutable image
-snapshots into the existing Hapa Media Node, uses the same image as the FL2VA
-first and last frame, and writes review bundles outside the Builder store.
+The standalone runner keeps Avatar Builder read-only, imports immutable image
+snapshots into the existing Hapa Media Node, uses the image as the FL2VA
+opening anchor, and writes source-conformed review bundles outside the store.
 """
 from __future__ import annotations
 
