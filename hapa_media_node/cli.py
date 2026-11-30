@@ -12,10 +12,12 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from dataclasses import replace
 from pathlib import Path
 from typing import Optional
 
 from .config import load_settings
+from .avatar_reference_selector import build_comic_panel_prompt, select_avatar_reference
 from .hub_config import load_hub_settings
 from . import port_manager
 from .self_test import run_self_test
@@ -245,14 +247,14 @@ def _redact_payload_for_log(payload: dict) -> dict:
     cleaned: dict = {}
     for k, v in payload.items():
         key = str(k)
-        if key.endswith("_base64") or key == "redux_images_base64":
+        if key.endswith("_base64") or key in {"images_base64", "redux_images_base64"}:
             continue
         cleaned[key] = v
     return cleaned
 
 
 def _build_generation_payload_from_args(args: argparse.Namespace) -> dict:
-    if args.request_file:
+    if getattr(args, "request_file", None):
         raw = Path(str(args.request_file)).read_text(encoding="utf-8")
         data = json.loads(raw) if raw else {}
         if not isinstance(data, dict):
@@ -281,10 +283,13 @@ def _build_generation_payload_from_args(args: argparse.Namespace) -> dict:
         "quantize": args.quantize,
         "guidance": args.guidance,
         "low_ram": bool(args.low_ram),
+        "qwen21": json.loads(args.qwen21_options) if getattr(args, "qwen21_options", None) else None,
     }
 
     if args.image_file:
         payload["image_base64"] = _file_to_base64(args.image_file)
+    if args.image_files:
+        payload["images_base64"] = [_file_to_base64(path) for path in args.image_files]
     if args.masked_image_file:
         payload["masked_image_base64"] = _file_to_base64(args.masked_image_file)
     if args.depth_image_file:
@@ -634,39 +639,7 @@ def cmd_generate(args: argparse.Namespace) -> int:
     if not token:
         raise RuntimeError("Token required")
 
-    payload: dict = {
-        "mode": args.mode,
-        "prompt": args.prompt,
-        "negative_prompt": args.negative_prompt,
-        "model": args.model,
-        "base_model": args.base_model,
-        "lora_style": args.lora_style,
-        "lora_paths": args.lora_paths,
-        "lora_scales": args.lora_scales,
-        "image_strength": args.image_strength,
-        "controlnet_strength": args.controlnet_strength,
-        "redux_image_strengths": args.redux_image_strengths,
-        "steps": args.steps,
-        "seed": args.seed,
-        "width": args.width,
-        "height": args.height,
-        "quantize": args.quantize,
-        "guidance": args.guidance,
-        "low_ram": bool(args.low_ram),
-    }
-
-    if args.image_file:
-        payload["image_base64"] = _file_to_base64(args.image_file)
-    if args.masked_image_file:
-        payload["masked_image_base64"] = _file_to_base64(args.masked_image_file)
-    if args.depth_image_file:
-        payload["depth_image_base64"] = _file_to_base64(args.depth_image_file)
-    if args.controlnet_image_file:
-        payload["controlnet_image_base64"] = _file_to_base64(args.controlnet_image_file)
-    if args.redux_image_files:
-        payload["redux_images_base64"] = [_file_to_base64(p) for p in args.redux_image_files]
-
-    payload = {k: v for (k, v) in payload.items() if v is not None}
+    payload = _build_generation_payload_from_args(args)
 
     submit = _http_json(
         "POST",
@@ -725,6 +698,167 @@ def cmd_generate(args: argparse.Namespace) -> int:
             raise RuntimeError(task.get("error") or "Task failed")
 
         time.sleep(1)
+
+
+def _avatar_builder_roots(args: argparse.Namespace) -> tuple[Path, list[Path]]:
+    root_value = str(
+        getattr(args, "avatar_builder_root", None)
+        or os.environ.get("HAPA_AVATAR_BUILDER_ROOT")
+        or ""
+    ).strip()
+    if not root_value:
+        raise RuntimeError("Avatar Builder root required via --avatar-builder-root or HAPA_AVATAR_BUILDER_ROOT")
+    fallback_values = list(getattr(args, "fallback_media_roots", None) or [])
+    if not fallback_values:
+        fallback_values = [
+            value
+            for value in str(os.environ.get("HAPA_AVATAR_MEDIA_FALLBACK_ROOTS") or "").split(os.pathsep)
+            if value
+        ]
+    return Path(root_value).expanduser().resolve(), [Path(value).expanduser().resolve() for value in fallback_values]
+
+
+def _selection_variant(selection, variant: int):
+    candidates = [selection.selected, *selection.alternatives]
+    index = max(1, int(variant)) - 1
+    if index >= len(candidates):
+        raise RuntimeError(
+            f"reference variant {variant} is unavailable for {selection.avatar_name}; "
+            f"only {len(candidates)} ranked candidates were retained"
+        )
+    selected = candidates[index]
+    alternatives = tuple(value for offset, value in enumerate(candidates) if offset != index)
+    return replace(selection, selected=selected, alternatives=alternatives)
+
+
+def cmd_select_avatar_reference(args: argparse.Namespace) -> int:
+    root, fallback_roots = _avatar_builder_roots(args)
+    selection = select_avatar_reference(
+        root,
+        args.avatar,
+        args.activity,
+        shot_intent=args.shot_intent,
+        limit=args.limit,
+        exclude_asset_ids=args.exclude_asset_ids,
+        additional_media_roots=fallback_roots,
+    )
+    print(json.dumps(selection.as_dict(include_paths=True), indent=2))
+    return 0
+
+
+def cmd_comic_panel(args: argparse.Namespace) -> int:
+    root, fallback_roots = _avatar_builder_roots(args)
+    keep = max(int(args.reference_variant_a), int(args.reference_variant_b), 3)
+    first = select_avatar_reference(
+        root,
+        args.avatar_a,
+        args.verb,
+        shot_intent=args.shot_intent_a,
+        limit=keep,
+        additional_media_roots=fallback_roots,
+    )
+    second = select_avatar_reference(
+        root,
+        args.avatar_b,
+        args.verb,
+        shot_intent=args.shot_intent_b,
+        limit=keep,
+        additional_media_roots=fallback_roots,
+    )
+    first = _selection_variant(first, args.reference_variant_a)
+    second = _selection_variant(second, args.reference_variant_b)
+    prompt = build_comic_panel_prompt(
+        avatar_a=first,
+        avatar_b=second,
+        verb=args.verb,
+        setting=args.setting,
+        avatar_a_description=args.avatar_a_description,
+        avatar_b_description=args.avatar_b_description,
+        avatar_a_action=args.avatar_a_action,
+        avatar_b_action=args.avatar_b_action,
+        composition=args.composition,
+    )
+    setting_file = Path(args.setting_file).expanduser().resolve()
+    if not setting_file.is_file():
+        raise RuntimeError(f"setting file not found: {setting_file}")
+
+    manifest = {
+        "schema": "hapa.avatar_pair_comic_panel.request.v2",
+        "workflow": "hapa_avatar_pair_comic_panel_quality_v2",
+        "operation": "combine_avatars_and_apply_comic_book_aesthetic",
+        "single_pass": True,
+        "ordered_inputs": [
+            {"role": "setting", "path": str(setting_file)},
+            {"role": "avatar_a", **first.selected.as_dict(include_path=True)},
+            {"role": "avatar_b", **second.selected.as_dict(include_path=True)},
+        ],
+        "reference_selections": [
+            first.as_dict(include_paths=True),
+            second.as_dict(include_paths=True),
+        ],
+        "generation": {
+            "model": "flux2-klein-9b",
+            "width": 1152,
+            "height": 768,
+            "steps": 4,
+            "guidance": 1.0,
+            "quantize": None,
+            "seed": args.seed,
+            "prompt": prompt,
+        },
+        "review_required": True,
+    }
+    if args.manifest:
+        manifest_path = Path(args.manifest).expanduser().resolve()
+        manifest_path.parent.mkdir(parents=True, exist_ok=True)
+        manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    if args.dry_run:
+        print(json.dumps(manifest, indent=2))
+        return 0
+
+    token = _resolve_token(args.token)
+    if not token:
+        raise RuntimeError("Token required")
+    payload = {
+        "mode": "img2img",
+        "prompt": prompt,
+        "model": "flux2-klein-9b",
+        "images_base64": [
+            _file_to_base64(setting_file),
+            _file_to_base64(first.selected.path),
+            _file_to_base64(second.selected.path),
+        ],
+        "steps": 4,
+        "seed": args.seed,
+        "width": 1152,
+        "height": 768,
+        "quantize": None,
+        "guidance": 1.0,
+        "low_ram": False,
+    }
+    task_id = _submit_task(args.base_url, token=token, payload=payload)
+    payload.clear()
+    print(f"[{task_id}] submitted | combine + Comic Book")
+    tasks = _poll_tasks_done(
+        args.base_url,
+        token=token,
+        task_ids=[task_id],
+        timeout_seconds=float(args.timeout_seconds),
+        poll_interval_seconds=1.0,
+    )
+    task = tasks[task_id]
+    if task.get("status") != "succeeded":
+        raise RuntimeError(task.get("error") or "Comic panel task failed")
+    asset_id = (task.get("result") or {}).get("asset_id")
+    if not asset_id:
+        raise RuntimeError("Missing asset_id in succeeded Comic panel task")
+    output = Path(args.output or f"{asset_id}.png").expanduser().resolve()
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_bytes(
+        _http_bytes("GET", args.base_url.rstrip("/") + f"/v1/assets/{asset_id}/download", token=token)
+    )
+    print(json.dumps({"task_id": task_id, "asset_id": asset_id, "output": str(output)}, indent=2))
+    return 0
 
 
 def cmd_self_test(args: argparse.Namespace) -> int:
@@ -1168,11 +1302,13 @@ def build_parser() -> argparse.ArgumentParser:
     bench.add_argument("--prompt")
     bench.add_argument("--negative-prompt", dest="negative_prompt")
     bench.add_argument("--model", default="schnell")
+    bench.add_argument("--qwen21-options", help="JSON object of Qwen 2.1 options")
     bench.add_argument("--base-model", dest="base_model")
     bench.add_argument("--lora-style", dest="lora_style")
     bench.add_argument("--lora-paths", dest="lora_paths", nargs="+")
     bench.add_argument("--lora-scales", dest="lora_scales", type=float, nargs="+")
     bench.add_argument("--image-file", dest="image_file")
+    bench.add_argument("--image-files", dest="image_files", nargs="+")
     bench.add_argument("--masked-image-file", dest="masked_image_file")
     bench.add_argument("--depth-image-file", dest="depth_image_file")
     bench.add_argument("--controlnet-image-file", dest="controlnet_image_file")
@@ -1220,7 +1356,9 @@ def build_parser() -> argparse.ArgumentParser:
         default="txt2img",
         choices=["txt2img", "img2img", "fill", "depth", "controlnet", "redux", "upscale"],
     )
-    gen.add_argument("--prompt", required=True)
+    gen.add_argument("--prompt")
+    gen.add_argument("--request-file", help="JSON generation request; uses the existing API contract")
+    gen.add_argument("--qwen21-options", help="JSON object of Qwen 2.1 options")
     gen.add_argument("--negative-prompt", dest="negative_prompt")
     gen.add_argument("--model", default="schnell")
     gen.add_argument("--base-model", dest="base_model")
@@ -1228,6 +1366,7 @@ def build_parser() -> argparse.ArgumentParser:
     gen.add_argument("--lora-paths", dest="lora_paths", nargs="+")
     gen.add_argument("--lora-scales", dest="lora_scales", type=float, nargs="+")
     gen.add_argument("--image-file", dest="image_file")
+    gen.add_argument("--image-files", dest="image_files", nargs="+")
     gen.add_argument("--masked-image-file", dest="masked_image_file")
     gen.add_argument("--depth-image-file", dest="depth_image_file")
     gen.add_argument("--controlnet-image-file", dest="controlnet_image_file")
@@ -1245,6 +1384,57 @@ def build_parser() -> argparse.ArgumentParser:
     gen.add_argument("--output")
     gen.add_argument("--timeout-seconds", type=float)
     gen.set_defaults(func=cmd_generate)
+
+    select_ref = sub.add_parser("select-avatar-reference")
+    select_ref.add_argument("--avatar", required=True)
+    select_ref.add_argument("--activity", required=True)
+    select_ref.add_argument(
+        "--shot-intent",
+        default="auto",
+        choices=["auto", "dynamic_full_body", "interaction", "emotion_closeup", "identity"],
+    )
+    select_ref.add_argument("--limit", type=int, default=3)
+    select_ref.add_argument("--exclude-asset-ids", nargs="+", default=[])
+    select_ref.add_argument("--avatar-builder-root")
+    select_ref.add_argument("--fallback-media-roots", nargs="+")
+    select_ref.set_defaults(func=cmd_select_avatar_reference)
+
+    comic = sub.add_parser("comic-panel")
+    comic.add_argument("--base-url", default=os.environ.get("HAPA_MEDIA_NODE_BASE_URL") or "http://127.0.0.1:8723")
+    comic.add_argument("--token")
+    comic.add_argument("--avatar-a", required=True)
+    comic.add_argument("--avatar-b", required=True)
+    comic.add_argument("--verb", required=True)
+    comic.add_argument("--setting", required=True)
+    comic.add_argument("--setting-file", required=True)
+    comic.add_argument("--avatar-a-description", default="")
+    comic.add_argument("--avatar-b-description", default="")
+    comic.add_argument("--avatar-a-action", default="")
+    comic.add_argument("--avatar-b-action", default="")
+    comic.add_argument(
+        "--composition",
+        default="3:2 landscape panel; both full bodies readable with separate silhouettes",
+    )
+    comic.add_argument(
+        "--shot-intent-a",
+        default="auto",
+        choices=["auto", "dynamic_full_body", "interaction", "emotion_closeup", "identity"],
+    )
+    comic.add_argument(
+        "--shot-intent-b",
+        default="auto",
+        choices=["auto", "dynamic_full_body", "interaction", "emotion_closeup", "identity"],
+    )
+    comic.add_argument("--reference-variant-a", type=int, default=1)
+    comic.add_argument("--reference-variant-b", type=int, default=1)
+    comic.add_argument("--avatar-builder-root")
+    comic.add_argument("--fallback-media-roots", nargs="+")
+    comic.add_argument("--seed", type=int)
+    comic.add_argument("--manifest")
+    comic.add_argument("--output")
+    comic.add_argument("--timeout-seconds", type=float, default=1200.0)
+    comic.add_argument("--dry-run", action="store_true")
+    comic.set_defaults(func=cmd_comic_panel)
 
     st = sub.add_parser("self-test")
     st.add_argument(

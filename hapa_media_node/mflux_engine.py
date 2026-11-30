@@ -37,6 +37,7 @@ def _append_common_args(
     quantize: Optional[int],
     guidance: Optional[float],
     low_ram: bool,
+    mlx_cache_limit_gb: Optional[int],
     output_path: Path,
 ) -> None:
     cmd.extend(["--model", model])
@@ -57,7 +58,7 @@ def _append_common_args(
 
     cmd.extend(["--prompt", prompt])
 
-    if negative_prompt:
+    if negative_prompt and "flux2-klein" not in model:
         cmd.extend(["--negative-prompt", negative_prompt])
 
     cmd.extend(["--steps", str(steps)])
@@ -79,6 +80,9 @@ def _append_common_args(
 
     if low_ram:
         cmd.append("--low-ram")
+
+    if mlx_cache_limit_gb is not None:
+        cmd.extend(["--mlx-cache-limit-gb", str(mlx_cache_limit_gb)])
 
     cmd.extend(["--output", str(output_path)])
     cmd.append("--metadata")
@@ -104,6 +108,7 @@ def build_mflux_command(
     low_ram: bool,
     output_path: Path,
     image_path: Optional[Path] = None,
+    image_paths: Optional[list[Path]] = None,
     masked_image_path: Optional[Path] = None,
     depth_image_path: Optional[Path] = None,
     controlnet_image_path: Optional[Path] = None,
@@ -111,7 +116,14 @@ def build_mflux_command(
     image_strength: Optional[float] = None,
     controlnet_strength: Optional[float] = None,
     redux_image_strengths: Optional[list[float]] = None,
+    preset: Optional[str] = None,
+    strict_caption_validation: bool = False,
+    mlx_cache_limit_gb: Optional[int] = None,
+    qwen21: Optional[dict] = None,
 ) -> list[str]:
+    if model == "qwen-image-2.1":
+        from .qwen21 import build_command
+        return build_command(**locals())
     mode = (mode or "txt2img").strip()
 
     model = (model or "").strip()
@@ -120,8 +132,35 @@ def build_mflux_command(
         tool = settings.mflux_bin
         if model == "z-image-turbo":
             tool = _resolve_mflux_tool(settings, "mflux-generate-z-image-turbo")
+        elif model == "z-image":
+            tool = _resolve_mflux_tool(settings, "mflux-generate-z-image")
         elif model == "fibo":
             tool = _resolve_mflux_tool(settings, "mflux-generate-fibo")
+        elif model == "fibo-lite":
+            tool = _resolve_mflux_tool(settings, "mflux-generate-fibo")
+        elif model in {"fibo-edit", "fibo-edit-rmbg"}:
+            tool = _resolve_mflux_tool(settings, "mflux-generate-fibo-edit")
+        elif model in {
+            "flux2-klein-4b",
+            "flux2-klein-9b",
+            "flux2-klein-9b-kv",
+            "flux2-klein-base-4b",
+            "flux2-klein-base-9b",
+        }:
+            if mode == "img2img" and model in {
+                "flux2-klein-4b",
+                "flux2-klein-9b",
+                "flux2-klein-9b-kv",
+            }:
+                tool = _resolve_mflux_tool(settings, "mflux-generate-flux2-edit")
+            else:
+                tool = _resolve_mflux_tool(settings, "mflux-generate-flux2")
+        elif model == "ideogram4":
+            tool = _resolve_mflux_tool(settings, "mflux-generate-ideogram4")
+        elif model == "ernie-image":
+            tool = _resolve_mflux_tool(settings, "mflux-generate-ernie-image")
+        elif model == "ernie-image-turbo":
+            tool = _resolve_mflux_tool(settings, "mflux-generate-ernie-image-turbo")
         cmd: list[str] = [tool]
     elif mode == "fill":
         cmd = [_resolve_mflux_tool(settings, "mflux-generate-fill")]
@@ -152,15 +191,30 @@ def build_mflux_command(
         quantize=quantize,
         guidance=guidance,
         low_ram=low_ram,
+        mlx_cache_limit_gb=mlx_cache_limit_gb,
         output_path=output_path,
     )
 
+    if model == "ideogram4":
+        if preset is not None:
+            cmd.extend(["--preset", preset])
+        if strict_caption_validation:
+            cmd.append("--strict-caption-validation")
+
     if mode == "img2img":
-        if image_path is None:
+        ordered_image_paths = list(image_paths or ([] if image_path is None else [image_path]))
+        if not ordered_image_paths:
             raise ValueError("image_path is required for img2img")
-        cmd.extend(["--image-path", str(image_path)])
-        if image_strength is not None:
-            cmd.extend(["--image-strength", str(image_strength)])
+        if "flux2-edit" in tool:
+            cmd.append("--image-paths")
+            cmd.extend(str(path) for path in ordered_image_paths)
+        else:
+            if len(ordered_image_paths) != 1:
+                raise ValueError("multiple img2img references require a FLUX.2 Klein edit model")
+            image_path = ordered_image_paths[0]
+            cmd.extend(["--image-path", str(image_path)])
+            if image_strength is not None:
+                cmd.extend(["--image-strength", str(image_strength)])
 
     if mode == "fill":
         if image_path is None:

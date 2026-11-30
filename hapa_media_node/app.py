@@ -14,6 +14,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
+from .avatar_reference_selector import INTENT_REQUIREMENT_SCORES, select_avatar_reference
 from .auth import env_truthy, verify_request_token
 from .config import Settings, load_settings
 from .db import (
@@ -30,7 +31,7 @@ from .db import (
     utc_now_iso,
 )
 from .db import create_task as db_create_task
-from .worker import ALLOWED_QUANTIZE, DEFAULT_STEPS, TaskWorker
+from .worker import ALLOWED_QUANTIZE, DEFAULT_STEPS, DEFAULT_GUIDANCE, TaskWorker
 
 
 _B64_ALLOWED = set("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=")
@@ -171,6 +172,9 @@ def _get_process_tree_stats(root_pid: int) -> dict[str, Any]:
     }
 
 
+from .qwen21 import Qwen21Options, runtime_configured, validate_request as validate_qwen21_request
+
+
 class ImageGenerationRequest(BaseModel):
     mode: str = Field(default="txt2img")
     prompt: str
@@ -182,6 +186,8 @@ class ImageGenerationRequest(BaseModel):
     lora_scales: Optional[list[float]] = None
     image_base64: Optional[str] = None
     image_asset_id: Optional[str] = None
+    images_base64: Optional[list[str]] = None
+    image_asset_ids: Optional[list[str]] = None
     masked_image_base64: Optional[str] = None
     masked_image_asset_id: Optional[str] = None
     depth_image_base64: Optional[str] = None
@@ -200,6 +206,12 @@ class ImageGenerationRequest(BaseModel):
     quantize: Optional[int] = Field(default=8)
     guidance: Optional[float] = None
     low_ram: bool = False
+    preset: Optional[str] = Field(default=None)
+    strict_caption_validation: bool = False
+    mlx_cache_limit_gb: Optional[int] = Field(default=None, ge=1)
+    consistency_lora: bool = True
+    illustration_lora: bool = True
+    qwen21: Optional[Qwen21Options] = None
 
 
 class PresetCreateRequest(BaseModel):
@@ -210,6 +222,14 @@ class PresetCreateRequest(BaseModel):
 
 class WorkerScaleRequest(BaseModel):
     max_workers: int = Field(ge=1)
+
+
+class AvatarReferenceSelectionRequest(BaseModel):
+    avatar: str
+    activity: str
+    shot_intent: str = "auto"
+    limit: int = Field(default=3, ge=1, le=10)
+    exclude_asset_ids: list[str] = Field(default_factory=list)
 
 
 def _require_auth(request: Request) -> None:
@@ -230,7 +250,20 @@ def _require_admin(request: Request) -> None:
 
 def _validate_model_request(model: str, base_model: Optional[str]) -> None:
     model = model.strip()
-    if model in {"schnell", "dev", "krea-dev", "fibo", "z-image-turbo"}:
+    if model in {
+        "schnell",
+        "dev",
+        "krea-dev",
+        "fibo",
+        "z-image-turbo",
+        "flux2-klein-4b",
+        "flux2-klein-9b",
+        "flux2-klein-9b-kv",
+        "flux2-klein-base-4b",
+        "flux2-klein-base-9b",
+        "ideogram4",
+        "qwen-image-2.1",
+    }:
         return
 
     if not base_model:
@@ -475,9 +508,10 @@ async def _lifespan(app: FastAPI):
     settings.artifacts_dir.mkdir(parents=True, exist_ok=True)
     init_db(settings.db_path)
 
-    requeued = mark_running_tasks_as_queued(settings.db_path)
-
     app.state.settings = settings
+
+    from .h3.service import H3Service
+    app.state.h3 = H3Service(settings)
 
     try:
         max_workers = int(os.environ.get("HAPA_MEDIA_NODE_MAX_WORKERS", "1"))
@@ -486,7 +520,6 @@ async def _lifespan(app: FastAPI):
     max_workers = max(1, max_workers)
 
     app.state.worker = TaskWorker(settings, max_workers=max_workers)
-    app.state.worker.start()
 
     try:
         settings.token_file.parent.mkdir(parents=True, exist_ok=True)
@@ -497,16 +530,24 @@ async def _lifespan(app: FastAPI):
             pass
     except Exception as e:
         print(f"[hapa-media-node] Warning: could not write token file: {settings.token_file} ({e})")
-    if requeued:
-        print(f"[hapa-media-node] Re-queued running tasks after restart: {requeued}")
-
-    yield
-
-    app.state.worker.stop()
+    try:
+        app.state.h3.start()
+        requeued = mark_running_tasks_as_queued(settings.db_path)
+        app.state.worker.start()
+        if requeued:
+            print(f"[hapa-media-node] Re-queued running tasks after restart: {requeued}")
+        yield
+    finally:
+        try:
+            app.state.h3.close()
+        finally:
+            app.state.worker.stop()
 
 
 def create_app() -> FastAPI:
     app = FastAPI(lifespan=_lifespan)
+    from .h3.api import install_routes
+    install_routes(app)
 
     index_path = Path(__file__).parent / "web" / "index.html"
 
@@ -522,6 +563,7 @@ def create_app() -> FastAPI:
             "service": settings.service_name,
             "api_version": settings.api_version,
             "time": utc_now_iso(),
+            "media_h3": {"ui_url": "/media/h3", "jobs_url": "/v1/media/h3/jobs"},
         }
 
     @app.get("/v1/system", dependencies=[Depends(_require_auth)])
@@ -584,18 +626,59 @@ def create_app() -> FastAPI:
     @app.get("/capabilities", dependencies=[Depends(_require_auth)])
     def get_capabilities(request: Request):
         settings: Settings = request.app.state.settings
+        avatar_builder_root = str(os.environ.get("HAPA_AVATAR_BUILDER_ROOT") or "").strip()
+        avatar_store_available = bool(
+            avatar_builder_root
+            and (Path(avatar_builder_root).expanduser() / "data" / "avatar-store.json").is_file()
+        )
         return {
             "api_version": settings.api_version,
             "time": utc_now_iso(),
             "service": settings.service_name,
             "modalities": {
+                "video": {
+                    "engines": list(request.app.state.h3.registry.backends),
+                    "models": ["MiniMax-H3"],
+                    "modes": ["text", "keyframes", "reference"],
+                    "contract_version": "hapa.media.h3.job.v1",
+                    "jobs_url": "/v1/media/h3/jobs",
+                    "doctor_url": "/v1/media/h3/doctor",
+                    "node_url": "/v1/media/h3/node",
+                    "ui_url": "/media/h3",
+                },
                 "image": {
                     "engines": ["mflux"],
-                    "models": ["schnell", "dev", "krea-dev", "z-image-turbo", "fibo"],
+                    "qwen21": {
+                        "status": "experimental; inference acceptance required",
+                        "required_mflux": "0.21.0",
+                        "maximum_references": 10,
+                        "native_rgba": True,
+                        "alpha_quality": "unvalidated",
+                        "options_schema": Qwen21Options.model_json_schema(),
+                        "viggle_turbo_edit": False,
+                        "configured": runtime_configured(settings),
+                        "rgb_configured": runtime_configured(settings, rgb=True),
+                    },
+                    "models": [
+                        "schnell",
+                        "dev",
+                        "krea-dev",
+                        "z-image-turbo",
+                        "fibo",
+                        "flux2-klein-4b",
+                        "flux2-klein-9b",
+                        "flux2-klein-9b-kv",
+                        "flux2-klein-base-4b",
+                        "flux2-klein-base-9b",
+                        "ideogram4",
+                        "qwen-image-2.1",
+                    ],
                     "modes": ["txt2img", "img2img", "fill", "depth", "controlnet", "redux", "upscale"],
                     "features": [
                         "txt2img",
                         "img2img",
+                        "multi_reference_img2img",
+                        "avatar_media_kit_reference_selection",
                         "fill",
                         "depth",
                         "controlnet",
@@ -610,9 +693,12 @@ def create_app() -> FastAPI:
                         "guidance",
                         "low_ram",
                         "metadata",
+                        "consistency_lora",
+                        "illustration_lora",
                     ],
                     "input_fields_base64": [
                         "image_base64",
+                        "images_base64",
                         "masked_image_base64",
                         "depth_image_base64",
                         "controlnet_image_base64",
@@ -620,7 +706,7 @@ def create_app() -> FastAPI:
                     ],
                     "mode_inputs_base64": {
                         "txt2img": {"required": [], "optional": []},
-                        "img2img": {"required": ["image_base64"], "optional": []},
+                        "img2img": {"required": ["image_base64"], "optional": ["images_base64"]},
                         "fill": {
                             "required": ["image_base64", "masked_image_base64"],
                             "optional": [],
@@ -630,16 +716,112 @@ def create_app() -> FastAPI:
                         "redux": {"required": ["redux_images_base64"], "optional": []},
                         "upscale": {"required": ["controlnet_image_base64"], "optional": []},
                     },
+                    "mode_input_alternatives": {
+                        "img2img": [["image_base64"], ["images_base64"], ["image_asset_ids"]],
+                    },
                     "lora_fields": ["lora_style", "lora_paths", "lora_scales"],
                     "allowed_quantize": sorted(ALLOWED_QUANTIZE),
                     "default_steps": DEFAULT_STEPS,
+                    "default_guidance": DEFAULT_GUIDANCE,
                     "third_party_model_support": {
                         "supported": True,
                         "requires_base_model": True,
                     },
+                    "multi_reference_img2img": {
+                        "models": ["flux2-klein-4b", "flux2-klein-9b", "flux2-klein-9b-kv"],
+                        "ordered_input_fields": ["images_base64", "image_asset_ids"],
+                        "minimum_references": 1,
+                        "maximum_references": 4,
+                    },
+                    "avatar_media_kit_reference_selection": {
+                        "available": avatar_store_available,
+                        "endpoint": "/v1/avatar-reference-selections",
+                        "shot_intents": ["auto", *INTENT_REQUIREMENT_SCORES.keys()],
+                        "ranking_inputs": [
+                            "media-kit section",
+                            "dimensions",
+                            "framing",
+                            "activity metadata",
+                            "OCR and document density",
+                            "detected actor and face count",
+                            "body-pose energy",
+                            "custody tier",
+                        ],
+                        "path_disclosure": False,
+                    },
+                    "workflow_presets": [
+                        {
+                            "id": "hapa_avatar_pair_comic_panel_quality_v2",
+                            "aliases": ["hapa_avatar_pair_comic_panel_quality_v1"],
+                            "status": "provisional_nine_panel_benchmark_passed",
+                            "operation": "combine_avatars_and_apply_comic_book_aesthetic",
+                            "mode": "img2img",
+                            "model": "flux2-klein-9b",
+                            "single_pass": True,
+                            "default_aesthetic": "premium_modern_superhero_comic",
+                            "ordered_inputs": ["setting", "avatar_a", "avatar_b"],
+                            "reference_selection": {
+                                "owner": "hapa-avatar-builder-media-kit",
+                                "method": "activity-aware deterministic ranking",
+                                "endpoint": "/v1/avatar-reference-selections",
+                            },
+                            "settings": {
+                                "width": 1152,
+                                "height": 768,
+                                "steps": 4,
+                                "guidance": 1.0,
+                                "quantize": None,
+                            },
+                            "prompt_contract": [
+                                "task",
+                                "scene",
+                                "subjects",
+                                "relationship",
+                                "style",
+                                "lighting",
+                                "composition",
+                                "exclusions",
+                            ],
+                            "optional_finisher": {
+                                "node": "hapa-krea2-identity-node",
+                                "operation": "comic_panel_restyle",
+                                "preset": "comic_panel_restyle_quality",
+                            },
+                            "warnings": [
+                                "Use a stable setting plate when location continuity matters.",
+                                "Describe each reference, role, position, action, identity, and wardrobe separately.",
+                                "Review faces, hands, equipment ownership, floor contact, shadows, and accidental identity blending.",
+                                "FLUX.2 Klein 9B is noncommercial and requires a human review or compliant output filter before use.",
+                            ],
+                        }
+                    ],
+                    "default_workflow": "hapa_avatar_pair_comic_panel_quality_v2",
                 }
             },
         }
+
+    @app.post("/v1/avatar-reference-selections", dependencies=[Depends(_require_auth)])
+    def post_avatar_reference_selection(body: AvatarReferenceSelectionRequest):
+        avatar_builder_root = str(os.environ.get("HAPA_AVATAR_BUILDER_ROOT") or "").strip()
+        if not avatar_builder_root:
+            raise HTTPException(status_code=503, detail="HAPA_AVATAR_BUILDER_ROOT is not configured")
+        fallback_raw = str(os.environ.get("HAPA_AVATAR_MEDIA_FALLBACK_ROOTS") or "").strip()
+        fallback_roots = [value for value in fallback_raw.split(os.pathsep) if value]
+        try:
+            selection = select_avatar_reference(
+                avatar_builder_root,
+                body.avatar,
+                body.activity,
+                shot_intent=body.shot_intent,
+                limit=body.limit,
+                exclude_asset_ids=body.exclude_asset_ids,
+                additional_media_roots=fallback_roots,
+            )
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except (FileNotFoundError, ValueError) as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        return selection.as_dict(include_paths=False)
 
     @app.post("/v1/images/generations", dependencies=[Depends(_require_auth)], status_code=202)
     def post_image_generation(body: ImageGenerationRequest, request: Request):
@@ -665,7 +847,34 @@ def create_app() -> FastAPI:
         _validate_model_request(model, base_model)
         _validate_quantize(body.quantize)
 
+        if model == "ideogram4" and mode != "txt2img":
+            raise HTTPException(
+                status_code=400,
+                detail="Ideogram 4 only supports txt2img mode",
+            )
+
         steps = body.steps if body.steps is not None else DEFAULT_STEPS.get(model, 4)
+        guidance = body.guidance if body.guidance is not None else DEFAULT_GUIDANCE.get(model)
+
+        if model == "qwen-image-2.1":
+            body.qwen21 = body.qwen21 or Qwen21Options()
+            try:
+                validate_qwen21_request(mode=mode, options=body.qwen21, steps=steps,
+                    width=body.width, height=body.height, guidance=guidance,
+                    negative_prompt=negative_prompt, lora_paths=lora_paths,
+                    lora_style=lora_style, image_strength=body.image_strength)
+                if base_model or body.low_ram:
+                    raise ValueError("Qwen uses its configured checkpoint; base_model/low_ram are unsupported")
+                if mode != "fill" and (body.masked_image_base64 or body.masked_image_asset_id):
+                    raise ValueError("Use fill mode for an explicit Qwen mask")
+                if mode == "txt2img" and (body.image_base64 or body.image_asset_id or body.images_base64 or body.image_asset_ids):
+                    raise ValueError("Use img2img mode for Qwen references")
+                if mode == "fill" and (body.images_base64 or body.image_asset_ids):
+                    raise ValueError("Qwen fill uses one source image; use the singular image fields")
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+        elif body.qwen21 is not None:
+            raise HTTPException(status_code=400, detail="qwen21 options require model qwen-image-2.1")
 
         width = body.width
         height = body.height
@@ -687,18 +896,65 @@ def create_app() -> FastAPI:
             "steps": steps,
             "seed": body.seed,
             "quantize": body.quantize,
-            "guidance": body.guidance,
+            "guidance": guidance,
             "low_ram": body.low_ram,
+            "preset": body.preset,
+            "strict_caption_validation": body.strict_caption_validation,
+            "mlx_cache_limit_gb": body.mlx_cache_limit_gb,
+            "consistency_lora": body.consistency_lora,
+            "illustration_lora": body.illustration_lora,
         }
 
         if width is not None:
             req["width"] = width
         if height is not None:
             req["height"] = height
+        if body.qwen21 is not None:
+            req["qwen21"] = body.qwen21.model_dump()
+            if body.image_strength is not None:
+                req["image_strength"] = body.image_strength
 
         try:
             if mode == "img2img":
-                if body.image_base64:
+                images = body.images_base64 or []
+                asset_ids = [str(v).strip() for v in (body.image_asset_ids or []) if str(v).strip()]
+                has_single = bool(body.image_base64 or body.image_asset_id)
+                if has_single and (images or asset_ids):
+                    raise HTTPException(
+                        status_code=400,
+                        detail="use either the single-image fields or the ordered multi-reference fields",
+                    )
+                if images and asset_ids:
+                    raise HTTPException(
+                        status_code=400,
+                        detail="use either images_base64 or image_asset_ids, not both",
+                    )
+                if images or asset_ids:
+                    if model not in {"flux2-klein-4b", "flux2-klein-9b", "flux2-klein-9b-kv", "qwen-image-2.1"}:
+                        raise HTTPException(
+                            status_code=400,
+                            detail="multiple img2img references require a FLUX.2 Klein or Qwen 2.1 edit model",
+                        )
+                    maximum_references = 10 if model == "qwen-image-2.1" else 4
+                    if not 1 <= len(images or asset_ids) <= maximum_references:
+                        raise HTTPException(
+                            status_code=400,
+                            detail=f"multi-reference img2img requires 1 to {maximum_references} ordered images",
+                        )
+                    image_paths: list[str] = []
+                    if images:
+                        for idx, image in enumerate(images):
+                            rel = _write_base64_image_to_tmp(settings.storage_dir, image, prefix=f"image_{idx}")
+                            tmp_paths.append(rel)
+                            image_paths.append(rel)
+                        body.images_base64 = None
+                    else:
+                        for asset_id in asset_ids:
+                            image_paths.append(_asset_id_to_stored_path(settings, asset_id))
+                        req["image_asset_ids"] = asset_ids
+                        body.image_asset_ids = None
+                    req["image_paths"] = image_paths
+                elif body.image_base64:
                     rel = _write_base64_image_to_tmp(settings.storage_dir, body.image_base64, prefix="image")
                     tmp_paths.append(rel)
                     req["image_path"] = rel
@@ -711,7 +967,7 @@ def create_app() -> FastAPI:
                 else:
                     raise HTTPException(
                         status_code=400,
-                        detail="image_base64 or image_asset_id is required for img2img",
+                        detail="an image or ordered image references are required for img2img",
                     )
                 if body.image_strength is not None:
                     req["image_strength"] = body.image_strength

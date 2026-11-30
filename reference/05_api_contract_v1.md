@@ -61,6 +61,7 @@ Response:
       ],
       "input_fields_base64": [
         "image_base64",
+        "images_base64",
         "masked_image_base64",
         "depth_image_base64",
         "controlnet_image_base64",
@@ -68,7 +69,7 @@ Response:
       ],
       "mode_inputs_base64": {
         "txt2img": { "required": [], "optional": [] },
-        "img2img": { "required": ["image_base64"], "optional": [] },
+        "img2img": { "required": ["image_base64"], "optional": ["images_base64"] },
         "fill": { "required": ["image_base64", "masked_image_base64"], "optional": [] },
         "depth": { "required": ["image_base64"], "optional": ["depth_image_base64"] },
         "controlnet": { "required": ["controlnet_image_base64"], "optional": [] },
@@ -89,6 +90,10 @@ Response:
   }
 }
 ```
+
+FLUX.2 Klein `img2img` also accepts one of the ordered list fields `images_base64` or `image_asset_ids`, with one to four entries. The service rejects mixed single/list fields, mixed base64/asset lists, non-FLUX.2 multi-reference requests, and more than four references. `hapa_avatar_pair_comic_panel_quality_v2` (v1 remains an alias) orders its inputs as setting, Avatar A, Avatar B and is advertised under `modalities.image.workflow_presets`. The v2 operation combines both Avatars and applies the comic-book aesthetic in one 9B pass.
+
+Clients may inspect `mode_input_alternatives.img2img` to discover the mutually exclusive single-image, base64-list, and asset-list request shapes. `POST /v1/avatar-reference-selections` accepts an Avatar name or ID, activity, shot intent, exclusion list, and result limit; it returns ranked media URIs and asset IDs without disclosing workstation paths. The advertised 9B comic-panel workflow remains provisional, noncommercial, and subject to its explicit human review gate or a compliant output filter.
 
 ### `POST /v1/images/generations` (auth)
 

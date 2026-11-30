@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Hapa Media · H3</title>
+  <link rel="stylesheet" href="/media/h3/static/hapa-neon.css">
+  <link rel="stylesheet" href="/media/h3/static/hapa-transitions.css">
+  <link rel="stylesheet" href="/media/h3/static/hapa-card.css">
+  <link rel="stylesheet" href="/media/h3/static/style.css">
+  <script type="module" src="/media/h3/static/app.js"></script>
+</head>
+<body>
+<header class="top"><div><a href="/">HAPA / MEDIA</a><h1>H3 <span>Video + sound</span></h1></div>
+  <div class="top-actions"><span id="health" role="status">Connecting…</span><button id="doctor">Doctor</button><button id="docs-button">Docs & API</button></div>
+</header>
+<div id="notice" role="status" aria-live="polite">Establishing your local session…</div>
+<main>
+<section class="compose"><div class="section-title"><h2>Compose a generation</h2><span class="micro">LOCAL / MINIMAX H3</span></div>
+<form id="composer">
+  <label>Prompt<textarea id="prompt" rows="5" required maxlength="16000" placeholder="A woman walks along a windy Puget Sound beach at sunset. The camera tracks beside her. Waves break softly against the shore."></textarea></label>
+  <div class="two"><label>Preset<select id="preset"><option value="draft">Draft · quick exploration</option><option value="balanced" selected>Balanced · everyday generation</option><option value="quality">Quality · final pass</option></select></label><label>Backend<select id="backend"><option value="vpipe">VPIPE</option></select></label></div>
+  <fieldset><legend>Conditioning</legend><div class="modes"><label><input type="radio" name="mode" value="text" checked> Text</label><label><input type="radio" name="mode" value="keyframes"> First / last frame</label><label><input type="radio" name="mode" value="reference"> References</label></div></fieldset>
+  <div id="keyframe-inputs" hidden><div class="two"><label>First frame<input id="first-frame" type="file" accept="image/png,image/jpeg,image/webp"></label><label>Last frame<input id="last-frame" type="file" accept="image/png,image/jpeg,image/webp"></label></div><p class="hint">Images anchor the opening and closing frames. They are cropped to the output canvas.</p></div>
+  <div id="reference-inputs" hidden><label>Character / style images<input id="ref-image" type="file" accept="image/png,image/jpeg,image/webp" multiple></label><label>Motion videos<input id="ref-video" type="file" accept="video/mp4,video/quicktime,video/webm,video/x-matroska" multiple></label><label>Audio references<input id="ref-audio" type="file" accept="audio/*" multiple></label><p class="hint">References guide the whole clip. At least one image or video is required; fixed keyframes belong to the other mode. Video soundtracks are included. References longer than the output are truncated by H3.</p></div>
+  <div id="saved-inputs" class="hint"></div><button id="clear-inputs" type="button">Clear inputs</button>
+  <details><summary>Dimensions, timing & reproducibility</summary><div class="three">
+    <label>Width<input id="width" type="number" min="256" max="1920" step="32"></label><label>Height<input id="height" type="number" min="256" max="1920" step="32"></label><label>Frames at 24 fps<input id="frames" type="number" min="5" max="345" step="17"></label>
+    <label>Denoising steps<input id="steps" type="number" min="1" max="50"></label><label>Seed<input id="seed" type="number" min="0" max="2147483647" placeholder="Resolve on submission"></label>
+  </div><p class="hint">Blank fields use the preset. Valid frame counts: 5, 22, 39, 56, 73, 90, 107, 124… Values are never silently rounded.</p></details>
+  <label class="checkbox"><input id="audio" type="checkbox" checked> Include generated audio</label>
+  <div class="submit-row"><button type="submit" id="submit" class="primary">Generate video</button><button type="button" id="validate">Inspect job</button></div>
+  <p class="hint" id="preset-info"></p>
+</form>
+<details><summary>Canonical job / validation</summary><pre id="payload">Configure a job to inspect its shared API contract.</pre></details>
+</section>
+<section class="workspace"><div class="section-title"><h2>Generation queue</h2><button id="refresh">Refresh</button></div><p id="queue-count" class="micro">Loading jobs…</p>
+  <div id="jobs" class="jobs" aria-label="Generation jobs"></div>
+  <article class="hapa-card inspector" data-card-type="media" data-granularity="detail" data-state="idle" id="inspector">
+    <div class="section-title"><h2 id="job-title">Select a generation</h2><span class="hc-state-light" aria-hidden="true"></span></div>
+    <p id="job-status" role="status">Your result, parameters and provenance appear here.</p>
+    <progress id="progress" hidden aria-label="Generation progress"></progress>
+    <video id="preview" controls playsinline preload="metadata" hidden></video>
+    <div class="actions"><button id="cancel" disabled>Cancel job</button><button id="reuse" disabled>Reuse parameters</button><a id="download" hidden>Download MP4</a><button id="handoff" disabled>Export to a Hapa node</button><button id="use-reference" disabled>Use as reference</button></div>
+    <p id="provenance" class="hint"></p><div id="artifact-drag" draggable="true" hidden>Drag artifact reference into a compatible Hapa graph</div>
+    <details><summary>Parameters & artifact</summary><pre id="job-json">No job selected.</pre></details>
+    <details id="log-details"><summary>Backend progress & log</summary><pre id="log">No backend output yet.</pre></details>
+  </article>
+</section>
+</main>
+<dialog id="docs"><div class="section-title"><h2 id="dialog-title">H3 documentation</h2><button id="close-dialog">Close</button></div><pre id="docs-content"></pre></dialog>
+</body></html>

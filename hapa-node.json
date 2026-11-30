@@ -1,0 +1,35 @@
+{
+  "node_type": "hapa-media-node",
+  "canonical_id": "media-node",
+  "aliases": ["hapa-mlx-station", "Hapa Media Station"],
+  "display_name": "Hapa Media Station",
+  "owner": "Hapa",
+  "implementation_root": "$HAPA_MLX_STATION_ROOT",
+  "maturity": "First Pass / Prototype Stage",
+  "use_case": "Local Apple Silicon image and H3 video/audio generation with shared job contracts and station artifacts.",
+  "auth_type": "loopback_bearer_or_first_party_session",
+  "discovery": {
+    "health": "http://127.0.0.1:8723/health",
+    "online_only_after_live_probe": true
+  },
+  "media_h3": {
+    "job_contract": "hapa.media.h3.job.v1",
+    "artifact_contract": "hapa.media.artifact.v1",
+    "ui": "http://127.0.0.1:8723/media/h3",
+    "doctor": "/v1/media/h3/doctor",
+    "jobs": "/v1/media/h3/jobs",
+    "schema": "/v1/media/h3/schema",
+    "node": "/v1/media/h3/node",
+    "cli": "hapa media h3",
+    "backend_discovery": "live-doctor-required",
+    "custody": "station-local-artifact",
+    "flow_id": "hapa-h3-media-generation"
+  },
+  "docs": {
+    "readme": "README.md",
+    "h3": "docs/h3/README.md",
+    "acceptance": "docs/h3/ACCEPTANCE.md",
+    "operations": "docs/h3/OPERATIONS.md",
+    "upstream": "docs/h3/UPSTREAM_PROVENANCE.md"
+  }
+}

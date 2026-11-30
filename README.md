@@ -1,5 +1,22 @@
 # Hapa MLX Station
 
+[Qwen Image 2.1 evaluation](docs/QWEN_IMAGE_21.md) extends the existing Media Forge
+image API, CLI and UI with native RGBA, ordered reference editing, masks and cache
+controls through an isolated MFLUX 0.21 runtime. Existing backends are preserved.
+See the measured report for validated examples and remaining limits.
+
+MiniMax H3 video and native audio now have a shared [Hapa job contract, API, CLI, Media UI and artifact handoff](docs/h3/README.md). Use **H3 VIDEO + AUDIO** in Media Forge or `hapa media h3 doctor`. Read the H3 acceptance record for the current verification scope; backend readiness alone does not prove generation quality.
+
+<!-- HAPA_ECOSYSTEM_CONTEXT_START -->
+## Hapa ecosystem context
+
+Unless this repository explicitly declares a narrower, evidence-backed maturity for a particular capability, treat its Hapa-facing work as **First Pass / Prototype Stage**. Interfaces and workflows may change. There is no general promise of stability, compatibility, uptime, production support, or fitness for a particular use. A label such as **Core** describes current ecosystem importance, not production readiness; a declared release, verified state, MVP, scaffold, or archive status applies only to the named surface and supporting evidence.
+
+Use Hapa as an artist kit. Apps and nodes are work surfaces or specialized paints; Cards and Decks are reusable swatches, recipes, constraints, and remembered techniques; agents are paintbrushes that apply and combine them; Hapa protocols keep the canvas attributable, bounded, and reversible. Start from the closest existing app, Card, agent pattern, or protocol as a **jump-off point**, adapt that pre-existing wisdom to the new problem, verify the result, and preserve source ownership, custody, licenses, attribution, and lineage.
+
+Calder welcomes **for-profit and nonprofit teams and organizations** to suggest a clearly attributed ecosystem presence, service integration, public-interest pilot, connector, Card/Deck, agent route, or future decentralized-commerce experiment. This is an open invitation to explore, not a promise of partnership, acceptance, compatibility, decentralization, funding, commerce capability, or commercial outcome. Canonical guidance: `$HAPA_FRONT_DOOR_ROOT/docs/ECOSYSTEM_STAGE_AND_PARTICIPATION.md` ([public copy](https://github.com/calderwong/hapa/blob/main/docs/ECOSYSTEM_STAGE_AND_PARTICIPATION.md)).
+<!-- HAPA_ECOSYSTEM_CONTEXT_END -->
+
 Hapa MLX Station is the Apple Silicon media-generation station for the Hapa.ai node ecosystem. In this repository the verified implementation surfaces are:
 
 - `hapa_media_node`: a FastAPI media node for local image generation through MLX/mflux, with a queue, SQLite task/asset store, artifact downloads, presets, a browser UI, and a hub/router mode for multi-node routing.
@@ -12,6 +29,8 @@ Verified in this docs sweep: source files, CLI parser, API route declarations, r
 ## Hapa ecosystem role
 
 Hapa MLX Station is a local compute and embodiment node: it turns Hapa prompts, lore, avatar/worldbuilding requests, and other agent outputs into local media artifacts on Apple Silicon. It is also a proving ground for local-first node patterns used elsewhere in Hapa: bearer-token auth, health/capabilities endpoints, SQLite-backed truth, artifact storage, hub routing, and self-test protocols.
+
+**If you arrived directly at the media station (very common):** For the complete constellation overview, practical quickstart (how to launch/verify this + other core nodes), architecture, glossary, and Black Horizon fleet context, first read the **Hapa front door**: `~/Desktop/hapa/README.md` (especially the new `docs/NEW_AGENT_QUICKSTART.md` and `docs/ECOSYSTEM_ARCHITECTURE.md`).
 
 Related wiki/runbook anchors:
 
@@ -144,6 +163,7 @@ Inputs:
 - Text prompts and optional negative prompts.
 - Optional base64 or asset-backed input images for image-to-image, fill, depth, ControlNet, Redux, and upscale workflows.
 - Optional model selection, base model path/name, LoRA paths/scales/style, guidance, quantization, seed, dimensions, and low-RAM flags.
+- Ordered one-to-four-image FLUX.2 Klein edit requests for stable setting + Avatar A + Avatar B composition.
 - Optional stored API keys/secrets for the keys node proxy surface.
 
 Outputs:
@@ -152,6 +172,8 @@ Outputs:
 - Image artifacts stored on disk and exposed by asset metadata/download endpoints.
 - Presets and queue state stored in SQLite.
 - Self-test and benchmark JSON output when requested by CLI flags.
+
+The measured [multi-character comic-panel workflow](docs/COMIC_PANEL_WORKFLOW.md) publishes `hapa_avatar_pair_comic_panel_quality_v2` through `/capabilities` (with the v1 ID retained as an alias). Its single-pass default does both jobs: combine the two selected Hapa Avatars and apply the premium comic-book aesthetic. Agents use `images_base64` or `image_asset_ids`; the browser input accepts multiple ordered references; and the purpose-built CLI is `comic-panel`. The media-kit selector is also exposed as `select-avatar-reference` and `POST /v1/avatar-reference-selections`. The quality default is FLUX.2 Klein 9B at 1152×768, four steps, guidance 1. FLUX.2 Klein 4B is the faster setting-plate/draft route. A Krea 2 landscape finishing pass remains optional.
 
 ## Verification commands
 
@@ -198,20 +220,6 @@ Hapa MLX Station / Media Node Forge UI in offline static smoke mode.
 
 ## Hapa ecosystem context
 
-<p>
-  <img src="docs/assets/hapa-ecosystem-context/overview.jpg" alt="Hapa ecosystem context visual showing modular nodes, human and AI-agent interfaces, Hapa Cards, avatar-agents, Second Brain, and wiki enrichment loop" width="100%">
-</p>
-
-### Shared ecosystem pattern
-
-Hapa is built as a constellation of modular nodes. Each node owns a focused capability, but participates in a shared protocol for provenance, handoff, cards, memory, and operations.
-
-Every node is designed for both human operators and AI agents. The target contract is three surfaces: a UI for direct human review/control, an API for node-to-node and agent calls, and a CLI for scripted runs, audits, and handoffs. Individual repos may be at different maturity levels, but the public contract is that humans and agents can inspect, operate, and verify the node.
-
-Hapa nodes power AI agents and avatar-agents that build new nodes and enhance existing ones. As work moves through the ecosystem, it is mined for utility, wisdom, and repeatable logic, then distilled into Hapa Cards: portable packets of skills, context, memories, and operational patterns.
-
-Humans and AIs use Hapa Cards to discuss, ideate, prototype, and deploy increasingly complex workflows through a playable, card-collecting mechanic. Collaboration history, skills, work artifacts, and canonical decisions are stored in [hapa-second-brain](https://github.com/calderwong/hapa-second-brain), enriched into [Hapa Worldbuilding Wiki](https://github.com/calderwong/hapa-worldbuilding-wiki) entries, and converted back into cards. Avatar-agents can also be combined or specialized into purpose-built identities with their own storage, lore, canon, card decks, skills, and protocols.
-
 ### Purpose
 
 Apple Silicon media-generation station and hub that exposes local image/media generation and node orchestration through authenticated HTTP/UI surfaces.
@@ -240,15 +248,15 @@ Apple Silicon media-generation station and hub that exposes local image/media ge
 
 ### Related Hapa nodes
 
-- [hapa-dev-proto](https://github.com/calderwong/hapa-dev-proto-private) — Primary local-first app; many nodes feed it cards, assets, chat, debug, or projection data.
-- [Hapa_Worldbuilding_Wiki](https://github.com/calderwong/hapa-worldbuilding-wiki) — Canonical Markdown graph for lore, nodes, names, cards, systems, and provenance.
-- [.Overwatch](https://github.com/calderwong/overwatch) — Operations map: inventory, source index, task inbox, protocols, and runbooks.
-- [hapa-telemetry-node](https://github.com/calderwong/hapa-telemetry-node) — Discovery/monitoring hub for node health, capabilities, launchers, and relationships.
-- [hapa-keys-node](https://github.com/calderwong/hapa-keys-node) — Local key vault used by authenticated nodes and tools.
-- [hapa-lore-node](https://github.com/calderwong/hapa-lore-node) — Chronicle/canon service for daily progress, lore, and searchable wisdom.
-- [hapa-anvil-node](https://github.com/calderwong/hapa-anvil-node) — Card standardization/evaluation/forge node for turning raw card ideas into usable artifacts.
-- [hapa-janus-world-node](https://github.com/calderwong/hapa-janus-world-node) — World-state truth kernel and event tape for Janus/desktop simulation work.
-- [hapa-lance-node](https://github.com/calderwong/hapa-lance-node) — Local indexing/projection layer for cards, wiki chunks, embeddings, and multimodal records.
+- `hapa-dev-proto` — Primary local-first app; many nodes feed it cards, assets, chat, debug, or projection data.
+- `Hapa_Worldbuilding_Wiki` — Canonical Markdown graph for lore, nodes, names, cards, systems, and provenance.
+- `.Overwatch` — Operations map: inventory, source index, task inbox, protocols, and runbooks.
+- `hapa-telemetry-node` — Discovery/monitoring hub for node health, capabilities, launchers, and relationships.
+- `hapa-keys-node` — Local key vault used by authenticated nodes and tools.
+- `hapa-lore-node` — Chronicle/canon service for daily progress, lore, and searchable wisdom.
+- `hapa-anvil-node` — Card standardization/evaluation/forge node for turning raw card ideas into usable artifacts.
+- `hapa-janus-world-node` — World-state truth kernel and event tape for Janus/desktop simulation work.
+- `hapa-lance-node` — Local indexing/projection layer for cards, wiki chunks, embeddings, and multimodal records.
 
 ### Operating contract
 
@@ -256,6 +264,10 @@ Apple Silicon media-generation station and hub that exposes local image/media ge
 - Prefer loopback/local operation first; expose network services only with explicit auth and operator intent.
 - When this node produces artifacts for another node, record enough provenance for the receiving node or wiki page to recover the source path, command, prompt, or API request.
 - Keep `README.md`, `LICENSE`, `NOTICE.md` where applicable, and repo-local screenshots current as the node evolves.
+
+## Ecosystem discovery
+
+<img src="docs/assets/hapa-ecosystem-context/overview.jpg" alt="Hapa ecosystem context visual showing modular nodes, human and AI-agent interfaces, Hapa Cards, avatar-agents, Second Brain, and wiki enrichment loop" width="100%">
 
 <!-- HAPA_NODE_ATLAS_DEMO:START -->
 ## See It In Action
