@@ -11,6 +11,8 @@ Verified in this docs sweep: source files, CLI parser, API route declarations, r
 
 ## Hapa ecosystem role
 
+This prototype is registered as `media-node`. Start with the [Hapa front door](https://github.com/calderwong/hapa), [portable manifest](hapa-node.json), [feature parity matrix](docs/FEATURE_PARITY.md), and [agent guide](AGENTS.md). This source package covers image generation and hub routing. The local owner's additional media workflows are outside this edition.
+
 Hapa MLX Station is a local compute and embodiment node: it turns Hapa prompts, lore, avatar/worldbuilding requests, and other agent outputs into local media artifacts on Apple Silicon. It is also a proving ground for local-first node patterns used elsewhere in Hapa: bearer-token auth, health/capabilities endpoints, SQLite-backed truth, artifact storage, hub routing, and self-test protocols.
 
 Related wiki/runbook anchors:
@@ -155,10 +157,12 @@ Outputs:
 
 ## Verification commands
 
-Cheap checks used for this docs/licensing sweep:
+Install the dependencies first. The [multi-node smoke workflow](.github/workflows/multi_node_smoke_test.yml) uses two dummy nodes and a loopback hub. It checks round-robin routing, downloads and failover without running a model. During normal shutdown the retiring node declines new generation requests with HTTP 503.
+
+Local source checks:
 
 ```bash
-python3 -m compileall -q hapa_media_node hapa_keys_node tests test_connection.py test_new_features.py test_preview.py verify_preview_features.py scripts/multi_node_hub_smoke_test.py
+python3 -m compileall -q hapa_media_node hapa_keys_node tests scripts/multi_node_hub_smoke_test.py
 python3 -m unittest discover -s tests
 python3 -m hapa_media_node --help
 ```
@@ -182,8 +186,7 @@ Contributors may optionally opt into Bananas work-contribution tracking for attr
 ## Current risks / open questions
 
 - Real generation depends on the local Apple Silicon environment, mflux installation, model availability, and Hugging Face/model permissions.
-- Several root-level ad hoc test scripts reference local bearer-token values and should be reviewed before publishing or broad sharing.
-- The repo currently includes active code changes beyond this docs sweep; this README documents verified surfaces but does not assert all uncommitted runtime changes are production-ready.
+- Keep local connection scripts, tokens and generated outputs outside the source package. See [publication boundaries](docs/PUBLICATION_BOUNDARY.md).
 
 <!-- HAPA-README-SCREENSHOT-2026-05-22 -->
 

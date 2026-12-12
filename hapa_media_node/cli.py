@@ -384,13 +384,25 @@ def cmd_serve(args: argparse.Namespace) -> int:
 
     import uvicorn
 
-    uvicorn.run(
-        "hapa_media_node.app:create_app",
-        host=settings.host,
-        port=settings.port,
-        factory=True,
-        reload=bool(args.reload),
-    )
+    if args.reload:
+        uvicorn.run(
+            "hapa_media_node.app:create_app",
+            host=settings.host,
+            port=settings.port,
+            factory=True,
+            reload=True,
+        )
+    else:
+        from .app import create_app
+
+        # A server can still accept requests during the interval between
+        # SIGTERM and lifespan shutdown. Stop admission as soon as it drains.
+        app = create_app()
+        server = uvicorn.Server(uvicorn.Config(app, host=settings.host, port=settings.port))
+        app.state.is_draining = lambda: server.should_exit
+        server.run()
+        if not server.started:
+            return 1
     return 0
 
 

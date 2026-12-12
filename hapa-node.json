@@ -1,0 +1,17 @@
+{
+  "id": "media-node",
+  "name": "Hapa Media Station",
+  "canonical_id": "media-node",
+  "aliases": [
+    "hapa-mlx-station",
+    "Hapa Media Station"
+  ],
+  "node_type": "hapa-media-node",
+  "intention": "Run local Apple Silicon image generation, a task queue and authenticated multi-node routing.",
+  "maturity": "First Pass / Prototype Stage",
+  "documentation": {
+    "entry": "README.md",
+    "parity": "docs/FEATURE_PARITY.md",
+    "publication": "docs/PUBLICATION_BOUNDARY.md"
+  }
+}

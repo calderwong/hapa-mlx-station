@@ -32,7 +32,7 @@
 ## Verification
 
 ```bash
-python3 -m compileall -q hapa_media_node hapa_keys_node tests test_connection.py test_new_features.py test_preview.py verify_preview_features.py scripts/multi_node_hub_smoke_test.py
+python3 -m compileall -q hapa_media_node hapa_keys_node tests scripts/multi_node_hub_smoke_test.py
 python3 -m unittest discover -s tests
 python3 -m hapa_media_node --help
 ```

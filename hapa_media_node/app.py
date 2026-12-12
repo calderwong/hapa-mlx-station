@@ -507,6 +507,7 @@ async def _lifespan(app: FastAPI):
 
 def create_app() -> FastAPI:
     app = FastAPI(lifespan=_lifespan)
+    app.state.is_draining = lambda: False
 
     index_path = Path(__file__).parent / "web" / "index.html"
 
@@ -643,6 +644,8 @@ def create_app() -> FastAPI:
 
     @app.post("/v1/images/generations", dependencies=[Depends(_require_auth)], status_code=202)
     def post_image_generation(body: ImageGenerationRequest, request: Request):
+        if request.app.state.is_draining():
+            raise HTTPException(status_code=503, detail="Node shutting down")
         settings: Settings = request.app.state.settings
 
         mode = (body.mode or "txt2img").strip()
