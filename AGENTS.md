@@ -1,5 +1,16 @@
 # Hapa MLX Station Agent Guide
 
+<!-- HAPA_ECOSYSTEM_AGENT_CONTEXT_START -->
+## Ecosystem stage and claim discipline
+
+- Treat this repository's Hapa-facing work as **First Pass / Prototype Stage** unless the owning docs explicitly declare a narrower, evidence-backed maturity for the capability in scope. Never imply a general stability, compatibility, availability, support, or production-readiness guarantee.
+- `Core` means important to current ecosystem operation, not production-ready. Preserve explicit local states such as released, verified, MVP, scaffold, deprecated, or archive/reference, and keep each claim bounded to its evidence.
+- Use Hapa as an artist kit: apps/nodes are work surfaces or specialized paints, Cards/Decks are reusable swatches and recipes, agents are paintbrushes, and protocols keep the canvas attributable and reversible. Begin from the nearest existing app, Card, agent pattern, or protocol as a jump-off point; inspect it, adapt it, verify it, and write useful evidence back.
+- Preserve origin ownership, custody, authority, privacy, licenses, upstream attribution, and lineage. Hapa presence or integration never transfers upstream ownership.
+- The open invite to for-profit and nonprofit teams is exploratory. Do not imply partnership, endorsement, acceptance, compatibility, decentralization, funding, nonprofit status, commerce capability, or commercial terms without separate evidence and explicit human approval.
+- Canonical guidance: `$HAPA_FRONT_DOOR_ROOT/docs/ECOSYSTEM_STAGE_AND_PARTICIPATION.md` ([public copy](https://github.com/calderwong/hapa/blob/main/docs/ECOSYSTEM_STAGE_AND_PARTICIPATION.md)).
+<!-- HAPA_ECOSYSTEM_AGENT_CONTEXT_END -->
+
 ## Node Role
 
 `hapa-mlx-station` is Hapa's Apple Silicon media-generation and local model operations station. It owns the FastAPI media node/hub, media task queue, local artifact registry, MLX/mflux integration, and an embedded keys-node surface for provider-backed calls.
@@ -38,3 +49,20 @@ python3 -m hapa_media_node --help
 ```
 
 Runtime media checks require configured dependencies and tokens. Prefer self-test or dry-run evidence before changing publication status.
+
+## Completion Commit Protocol
+
+- Source or documentation work is not complete until relevant checks pass and the intended changes are captured in a focused commit.
+- Inspect `git status` and the staged diff; stage only task files.
+- Never commit credentials, runtime databases, logs, generated media, build output, private payloads, or workstation-specific absolute paths.
+- Preserve the configured Git identity; never rewrite global identity. A commit does not authorize a push, merge, release, or deployment beyond explicit task authority.
+- If required verification fails, record the exact blocker and leave the repository reviewable instead of calling the work complete.
+
+## H3 media capability
+
+- `hapa_media_node/h3/contract.py` is the sole H3 job schema. Keep API, CLI, browser and graph clients on this service contract.
+- Backend-specific model selection and pipeline ports belong in `h3/backends.py`; the service resolves the registry and invokes the backend interface.
+- Follow `docs/h3/README.md`, `docs/h3/IMPLEMENTATION_RECORD.md` and `docs/h3/ACCEPTANCE.md`. Fixture results never establish real inference or model quality.
+- Run `python -m unittest discover -s tests -p test_h3.py` for H3 behavior; retain the station's existing checks at integration boundaries.
+- Models, runtime preparation receipts, databases, logs and generated media remain outside Git. No automatic cloud fallback or downloads during job execution.
+- Append implementation and design evidence to the existing `hapa-app-hapa-mlx-station` Overwatch project. Design findings use `hapa-app-hapa-design-system`; preserve append-only event history. Local runtime operations are documented in `docs/h3/OPERATIONS.md`.

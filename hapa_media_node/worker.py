@@ -27,6 +27,28 @@ DEFAULT_STEPS: dict[str, int] = {
     "krea-dev": 25,
     "z-image-turbo": 9,
     "fibo": 20,
+    "flux2-klein-4b": 4,
+    "flux2-klein-9b": 4,
+    "flux2-klein-9b-kv": 4,
+    "flux2-klein-base-4b": 50,
+    "flux2-klein-base-9b": 50,
+    "ideogram4": 20,
+    "qwen-image-2.1": 40,
+}
+
+DEFAULT_GUIDANCE: dict[str, Optional[float]] = {
+    "schnell": 1.0,
+    "dev": 3.5,
+    "krea-dev": 3.5,
+    "z-image-turbo": 1.0,
+    "fibo": 3.5,
+    "flux2-klein-4b": 1.0,
+    "flux2-klein-9b": 1.0,
+    "flux2-klein-9b-kv": 1.0,
+    "flux2-klein-base-4b": 3.5,
+    "flux2-klein-base-9b": 3.5,
+    "ideogram4": None,
+    "qwen-image-2.1": 1.0,
 }
 
 ALLOWED_QUANTIZE: set[int] = {3, 4, 5, 6, 8}
@@ -265,6 +287,31 @@ class TaskWorker:
             if not lora_scales:
                 lora_scales = None
 
+        consistency_lora = bool(req.get("consistency_lora") if req.get("consistency_lora") is not None else True)
+        if mode == "img2img" and model in {"flux2-klein-9b", "flux2-klein-9b-kv"} and consistency_lora:
+            if lora_paths is None:
+                lora_paths = []
+            if lora_scales is None:
+                lora_scales = []
+            consistency_path = "dx8152/Flux2-Klein-9B-Consistency:Flux2-Klein-9B-consistency-V2.safetensors"
+            if consistency_path not in lora_paths:
+                lora_paths.append(consistency_path)
+                lora_scales.append(0.6)
+
+        illustration_lora = bool(req.get("illustration_lora") if req.get("illustration_lora") is not None else True)
+        if mode == "img2img" and model in {"flux2-klein-9b", "flux2-klein-9b-kv"} and illustration_lora:
+            if lora_paths is None:
+                lora_paths = []
+            if lora_scales is None:
+                lora_scales = []
+            path_to_use = os.environ.get(
+                "HAPA_MLX_ILLUSTRATION_LORA",
+                str(Path.home() / "Downloads" / "HyperdetailedIllustrationKlein9b.safetensors"),
+            )
+            if path_to_use not in lora_paths:
+                lora_paths.append(path_to_use)
+                lora_scales.append(1.2)
+
         if not prompt:
             raise ValueError("Missing prompt")
         if not model:
@@ -284,10 +331,17 @@ class TaskWorker:
         guidance = req.get("guidance")
         if guidance is not None:
             guidance = float(guidance)
+        else:
+            guidance = DEFAULT_GUIDANCE.get(model)
 
         low_ram = bool(req.get("low_ram") or False)
 
         image_path_rel = (str(req.get("image_path")).strip() if req.get("image_path") else None) or None
+        image_paths_rel = req.get("image_paths")
+        if image_paths_rel is not None:
+            image_paths_rel = [str(path).strip() for path in list(image_paths_rel) if str(path).strip()]
+            if not image_paths_rel:
+                image_paths_rel = None
         masked_image_path_rel = (str(req.get("masked_image_path")).strip() if req.get("masked_image_path") else None) or None
         depth_image_path_rel = (str(req.get("depth_image_path")).strip() if req.get("depth_image_path") else None) or None
         controlnet_image_path_rel = (str(req.get("controlnet_image_path")).strip() if req.get("controlnet_image_path") else None) or None
@@ -312,9 +366,17 @@ class TaskWorker:
             if not redux_image_strengths:
                 redux_image_strengths = None
 
+        preset = req.get("preset")
+        strict_caption_validation = bool(req.get("strict_caption_validation") or False)
+        mlx_cache_limit_gb = req.get("mlx_cache_limit_gb")
+        if mlx_cache_limit_gb is not None:
+            mlx_cache_limit_gb = int(mlx_cache_limit_gb)
+
         input_tmp_paths: list[str] = []
         if image_path_rel:
             input_tmp_paths.append(image_path_rel)
+        if image_paths_rel:
+            input_tmp_paths.extend(image_paths_rel)
         if masked_image_path_rel:
             input_tmp_paths.append(masked_image_path_rel)
         if depth_image_path_rel:
@@ -342,12 +404,19 @@ class TaskWorker:
             },
         )
 
+        qwen_inputs = []
+        cmd = None
         try:
             if dummy_generation:
                 output_abs.write_bytes(base64.b64decode(DUMMY_PNG_BASE64))
                 proc_result = {"stdout": "", "stderr": ""}
             else:
                 image_abs = _resolve_path_under_root(self._settings.storage_dir, image_path_rel) if image_path_rel else None
+                images_abs = (
+                    [_resolve_path_under_root(self._settings.storage_dir, path) for path in image_paths_rel]
+                    if image_paths_rel
+                    else None
+                )
                 masked_abs = (
                     _resolve_path_under_root(self._settings.storage_dir, masked_image_path_rel)
                     if masked_image_path_rel
@@ -369,6 +438,21 @@ class TaskWorker:
                     else None
                 )
 
+                if model == "qwen-image-2.1":
+                    from .qwen21 import preserve_inputs
+                    qwen_inputs = preserve_inputs(self._settings.storage_dir,
+                        images_abs or ([] if image_abs is None else [image_abs]), "reference")
+                    if masked_abs:
+                        qwen_inputs += preserve_inputs(self._settings.storage_dir, [masked_abs], "mask")
+                    # Keep replayable immutable input paths after temporary upload cleanup.
+                    images_abs = [self._settings.storage_dir / r["path"] for r in qwen_inputs if r["role"] == "reference"]
+                    image_abs = images_abs[0] if images_abs else None
+                    masks = [self._settings.storage_dir / r["path"] for r in qwen_inputs if r["role"] == "mask"]
+                    masked_abs = masks[0] if masks else None
+                    set_task_fields(self._settings.db_path, task_id, {
+                        "request_json": json.dumps({**req, "qwen21_inputs": qwen_inputs})
+                    })
+
                 cmd = build_mflux_command(
                     self._settings,
                     mode=mode,
@@ -388,6 +472,7 @@ class TaskWorker:
                     low_ram=low_ram,
                     output_path=output_abs,
                     image_path=image_abs,
+                    image_paths=images_abs,
                     masked_image_path=masked_abs,
                     depth_image_path=depth_abs,
                     controlnet_image_path=control_abs,
@@ -395,10 +480,21 @@ class TaskWorker:
                     image_strength=image_strength,
                     controlnet_strength=controlnet_strength,
                     redux_image_strengths=redux_image_strengths,
+                    preset=preset,
+                    strict_caption_validation=strict_caption_validation,
+                    mlx_cache_limit_gb=mlx_cache_limit_gb,
+                    qwen21=req.get("qwen21"),
                 )
 
-                proc_result = run_mflux_generate(cmd)
-        except MfluxError as exc:
+                if model == "qwen-image-2.1":
+                    from .qwen21 import run_generate, runtime_provenance
+                    qwen_runtime = runtime_provenance(cmd)
+                    set_task_fields(self._settings.db_path, task_id, {"request_json": json.dumps({
+                        **req, "qwen21_inputs": qwen_inputs, "command": cmd, "runtime": qwen_runtime})})
+                    proc_result = run_generate(cmd)
+                else:
+                    proc_result = run_mflux_generate(cmd)
+        except (MfluxError, ValueError, RuntimeError, TimeoutError) as exc:
             set_task_fields(
                 self._settings.db_path,
                 task_id,
@@ -439,7 +535,7 @@ class TaskWorker:
         )
 
         mflux_metadata = None
-        for candidate in [Path(str(output_abs) + ".json"), output_abs.with_suffix(".json")]:
+        for candidate in [output_abs.with_suffix(".metadata.json"), Path(str(output_abs) + ".json"), output_abs.with_suffix(".json")]:
             if not candidate.exists():
                 continue
             try:
@@ -461,6 +557,7 @@ class TaskWorker:
             "lora_paths": lora_paths,
             "lora_scales": lora_scales,
             "image_strength": image_strength,
+            "image_reference_count": len(image_paths_rel or ([] if image_path_rel is None else [image_path_rel])),
             "controlnet_strength": controlnet_strength,
             "redux_image_strengths": redux_image_strengths,
             "steps": steps,
@@ -476,6 +573,15 @@ class TaskWorker:
 
         if mflux_metadata is not None:
             asset_metadata["mflux_metadata"] = mflux_metadata
+        if model == "qwen-image-2.1":
+            asset_metadata["qwen21"] = req.get("qwen21", {})
+            asset_metadata["inputs"] = qwen_inputs
+            asset_metadata["parent_asset_ids"] = req.get("image_asset_ids") or ([req["image_asset_id"]] if req.get("image_asset_id") else [])
+            asset_metadata["mask_asset_id"] = req.get("masked_image_asset_id")
+            asset_metadata["wall_seconds"] = proc_result.get("wall_seconds")
+            asset_metadata["command"] = cmd
+            asset_metadata["alpha_quality"] = "unvalidated"
+            asset_metadata["runtime"] = qwen_runtime if not dummy_generation else {"fixture": True}
 
         create_asset(
             self._settings.db_path,

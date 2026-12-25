@@ -1,0 +1,6 @@
+# Separate evaluation environment. Do not upgrade the existing station .venv.
+mflux==0.21.0
+fastapi>=0.110
+uvicorn[standard]>=0.23
+httpx>=0.27
+pydantic>=2.10,<3

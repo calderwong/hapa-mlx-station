@@ -633,6 +633,12 @@ def _prefix_request_asset_ids(node_id: str, req: Any) -> Any:
             (f"{node_id}:{str(v).strip()}" if str(v).strip() else "") for v in redux
         ]
 
+    images = out.get("image_asset_ids")
+    if isinstance(images, list):
+        out["image_asset_ids"] = [
+            (f"{node_id}:{str(v).strip()}" if str(v).strip() else "") for v in images
+        ]
+
     return out
 
 
@@ -667,7 +673,41 @@ def _strip_composite_asset_ids(payload: dict[str, Any]) -> Optional[str]:
     if "redux_image_asset_ids" in payload and isinstance(payload.get("redux_image_asset_ids"), list):
         payload["redux_image_asset_ids"] = [_handle_one(v) for v in (payload.get("redux_image_asset_ids") or [])]
 
+    if "image_asset_ids" in payload and isinstance(payload.get("image_asset_ids"), list):
+        payload["image_asset_ids"] = [_handle_one(v) for v in (payload.get("image_asset_ids") or [])]
+
+    # Specialized edit nodes use typed asset-reference objects instead of the
+    # legacy flat img2img fields. Keep the hub's one-node custody invariant.
+    for key in ["source_image", "subject_image"]:
+        reference = payload.get(key)
+        if isinstance(reference, dict) and "asset_id" in reference:
+            reference["asset_id"] = _handle_one(reference.get("asset_id"))
+
     return node_id
+
+
+def _rewrite_task_for_hub(data: dict[str, Any], node_id: str, inner_task_id: str) -> dict[str, Any]:
+    """Preserve node identifiers while making returned artifacts hub-addressable."""
+    result = data.get("result")
+    if isinstance(result, dict):
+        asset_id = result.get("asset_id")
+        if asset_id:
+            result["asset_id"] = f"{node_id}:{asset_id}"
+            result["download_url"] = f"/v1/assets/{node_id}:{asset_id}/download"
+
+    artifacts = data.get("artifacts")
+    if isinstance(artifacts, list):
+        for artifact in artifacts:
+            if not isinstance(artifact, dict):
+                continue
+            asset_id = artifact.get("asset_id")
+            if asset_id:
+                composite = f"{node_id}:{asset_id}"
+                artifact["asset_id"] = composite
+                artifact["uri"] = f"/v1/assets/{composite}/download"
+
+    data["task_id"] = f"{node_id}:{data.get('task_id') or inner_task_id}"
+    return data
 
 
 def _get_node_caps(app: FastAPI, node: HubNode) -> tuple[bool, Optional[dict[str, Any]], Optional[Any]]:
@@ -724,7 +764,9 @@ def _eligible_nodes_for_mode(app: FastAPI, mode: str, *, allow_disabled: bool = 
         modes = image.get("modes") or []
         if isinstance(modes, list):
             supported_modes.update([str(m) for m in modes])
-            if mode in modes:
+            availability = caps.get("availability") or {}
+            accepting_jobs = availability.get("accepting_jobs", True)
+            if mode in modes and accepting_jobs is not False:
                 eligible.append(node)
 
     if not eligible:
@@ -2167,15 +2209,7 @@ def create_app() -> FastAPI:
             timeout_seconds=float(request.app.state.node_timeout_seconds),
         )
 
-        result = data.get("result")
-        if isinstance(result, dict):
-            asset_id = result.get("asset_id")
-            if asset_id:
-                result["asset_id"] = f"{node_id}:{asset_id}"
-                result["download_url"] = f"/v1/assets/{node_id}:{asset_id}/download"
-
-        data["task_id"] = f"{node_id}:{data.get('task_id') or inner}"
-        return data
+        return _rewrite_task_for_hub(data, node_id, inner)
 
     @app.get("/v1/assets/{asset_id}", dependencies=[Depends(_require_auth)])
     def get_asset_metadata(asset_id: str, request: Request):
