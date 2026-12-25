@@ -28,4 +28,4 @@ find . -maxdepth 3 -type f \\( -name '*.sqlite*' -o -name '*.db*' -o -name '*.pn
 python3 -m compileall -q hapa_media_node hapa_keys_node tests
 ```
 
-If a credential or private generated asset was ever committed, rotate the credential, remove the asset, and rewrite history before public release.
+If a credential or private generated asset was ever committed, rotate the credential, remove the asset, and tell Calder: rewriting history is a decision of its own.
